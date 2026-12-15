@@ -1,0 +1,76 @@
+{
+  "appDisplayName": "Dimensionamento de Buffer WIP",
+  "appId": "92584c8c-2312-4f2f-b8f7-67ee17a49934",
+  "buildEntryPoint": "index.html",
+  "buildPath": "dist",
+  "connectionReferences": {
+    "18eb4279-7269-4458-a1db-00ab35e3d858": {
+      "dataSets": {
+        "https://nexteerautomotive.sharepoint.com/sites/dimensionamento-de-buffer-wip-048bfb-e2e958": {
+          "dataSources": {
+            "acessos_048bfb": {
+              "tableName": "Acessos-048bfb"
+            },
+            "cadastros_048bfb": {
+              "tableName": "Cadastros-048bfb"
+            },
+            "dimensionamentos_048bfb": {
+              "tableName": "Dimensionamentos-048bfb"
+            },
+            "etapas_048bfb": {
+              "tableName": "Etapas-048bfb"
+            },
+            "fluxo_048bfb": {
+              "tableName": "Fluxo-048bfb"
+            },
+            "maquinas_048bfb": {
+              "tableName": "Maquinas-048bfb"
+            },
+            "modelos_048bfb": {
+              "tableName": "Modelos-048bfb"
+            },
+            "plantas_048bfb": {
+              "tableName": "Plantas-048bfb"
+            },
+            "setups_048bfb": {
+              "tableName": "Setups-048bfb"
+            },
+            "temposciclo_048bfb": {
+              "tableName": "TemposCiclo-048bfb"
+            },
+            "yamazumi_048bfb": {
+              "tableName": "Yamazumi-048bfb"
+            }
+          }
+        }
+      },
+      "dataSources": [
+        "modelos_048bfb",
+        "maquinas_048bfb",
+        "etapas_048bfb",
+        "fluxo_048bfb",
+        "temposciclo_048bfb",
+        "setups_048bfb",
+        "dimensionamentos_048bfb",
+        "acessos_048bfb",
+        "cadastros_048bfb",
+        "yamazumi_048bfb",
+        "plantas_048bfb"
+      ],
+      "displayName": "SharePoint",
+      "id": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+    },
+    "7353e668-d689-4cb4-b247-d723f3dd750f": {
+      "dataSets": {},
+      "dataSources": [
+        "office365users"
+      ],
+      "displayName": "Office 365 Users",
+      "id": "/providers/Microsoft.PowerApps/apis/shared_office365users"
+    }
+  },
+  "description": "Calcula o WIP necess\u00e1rio entre c\u00e9lulas (buffers por modelo e etapa) para v\u00e1rios dimensionamentos, um por c\u00e9lula ou fluxo; explica cada parcela e recomenda a\u00e7\u00f5es. Dados guardados no SharePoint.",
+  "environmentId": "b5c29b6e-e1d0-e4bd-ba9b-56bda53fcb0e",
+  "repositoryId": "1bd99905-415c-492f-9093-d15b4ad65cf2",
+  "version": "0.0"
+}
