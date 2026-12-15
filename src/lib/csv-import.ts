@@ -1,6 +1,6 @@
 // CSV parsing and column matching for the admin import screen (data exported
 // from the old SharePoint lists). Pure functions — covered by tests/csv-import.test.ts.
-import type { ColumnType } from "@/lib/data-schema";
+import type { ColumnType } from "./data-schema";
 
 export interface CsvTable {
   headers: string[];

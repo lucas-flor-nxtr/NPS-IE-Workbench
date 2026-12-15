@@ -11,5 +11,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["server/**/*.ts", "src/lib/data-schema.ts"]
+  "include": ["server/**/*.ts", "scripts/import-csv.ts", "src/lib/csv-import.ts", "src/lib/data-schema.ts"]
 }

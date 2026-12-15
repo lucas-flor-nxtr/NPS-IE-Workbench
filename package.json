@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "build:server": "node scripts/build-server.mjs",
-    "start": "node dist-server/index.mjs"
+    "start": "node dist-server/index.mjs",
+    "import:csv": "node scripts/import-csv.mjs"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.31.2",
