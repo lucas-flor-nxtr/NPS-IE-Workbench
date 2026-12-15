@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,12 @@ export function AcessosPage() {
             {`${myPlants.length} plants in ${groups.length} ${groups.length === 1 ? "division" : "divisions"}. `}
             {isAdmin(me.data) ? "You are an Admin." : `You manage plants ${myPlants.join(", ")}.`}
           </p>
+          {/* Data import (CSV) is an admin-only tool, reached only from here. */}
+          {isAdmin(me.data) && (
+            <Link to="/importar" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              Import data (CSV)
+            </Link>
+          )}
         </div>
         <Button
           onClick={() => {

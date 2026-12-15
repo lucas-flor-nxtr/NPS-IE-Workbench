@@ -1,8 +1,8 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
-import { DatabaseZap, Factory, LogIn, LogOut, ShieldCheck } from "lucide-react";
-import { canManageUsers, isAdmin, plantLabel, ROLE_LABEL, useMe, viewPlants, type Me } from "@/lib/access";
+import { Factory, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { canManageUsers, plantLabel, ROLE_LABEL, useMe, viewPlants, type Me } from "@/lib/access";
 import { enterApp, setActivePlant, useEntered, useStoredPlant } from "@/lib/plant";
 import { useCatalog, usePlantCatalogLoader } from "@/lib/plants";
 import { PlantPicker } from "@/components/plant-picker";
@@ -132,20 +132,6 @@ export function AppShell() {
               >
                 <ShieldCheck className="size-4" aria-hidden="true" />
                 Usuários e acessos
-              </Link>
-            )}
-            {inside && isAdmin(me.data) && (
-              <Link
-                to="/importar"
-                onClick={(e) => void guard(e, "/importar")}
-                aria-current={pathname === "/importar" ? "page" : undefined}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium",
-                  pathname === "/importar" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                )}
-              >
-                <DatabaseZap className="size-4" aria-hidden="true" />
-                Importar dados
               </Link>
             )}
             <NativeSelect aria-label="Idioma" value={LANG} onChange={(e) => setLang(e.target.value as Lang)} className="w-40">
