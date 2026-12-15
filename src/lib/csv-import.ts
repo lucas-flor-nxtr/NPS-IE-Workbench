@@ -7,11 +7,11 @@ export interface CsvTable {
   rows: string[][];
 }
 
-/** RFC 4180 CSV: quoted fields, "" escapes, CRLF/LF, UTF-8 BOM; `,` or `;` (detected). */
+/** RFC 4180 CSV: quoted fields, "" escapes, CRLF/LF, UTF-8 BOM; `,`, `;` or tab (detected). */
 export function parseCsv(text: string): CsvTable {
   const src = text.replace(/^\uFEFF/, "");
   const firstLine = src.slice(0, src.search(/\r?\n|$/));
-  const sep = countOutsideQuotes(firstLine, ";") > countOutsideQuotes(firstLine, ",") ? ";" : ",";
+  const sep = [",", ";", "\t"].reduce((best, s) => (countOutsideQuotes(firstLine, s) > countOutsideQuotes(firstLine, best) ? s : best));
   const out: string[][] = [];
   let row: string[] = [];
   let field = "";

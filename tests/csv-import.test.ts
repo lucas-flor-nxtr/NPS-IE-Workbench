@@ -19,5 +19,6 @@ is(convertCell("text", "  ") === null, "vazio vira nulo");
 const rows = buildRows(t, { Title: "text", OEE: "number", Ativo: "bool" }, m);
 is(rows[0].OEE === 0.85 && rows[1].Ativo === false && rows[0].Title === "Torno; CNC", "linhas montadas");
 
+is(parseCsv("A\tB\n1\t2\n").rows[0][1] === "2", "tabulação");
 console.log(`${ok} ok, ${fail} falha(s)`);
 if (fail) process.exit(1);

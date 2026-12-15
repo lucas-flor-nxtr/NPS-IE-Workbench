@@ -47,8 +47,19 @@ function tableForFile(file: string): [string, TableDef] {
   return hit;
 }
 
+/** UTF-8 (with or without BOM), UTF-16 (Excel "Unicode text") or Windows-1252 (Excel "CSV"). */
+function decodeFile(bytes: Buffer): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 function load(file: string, def: TableDef, maps: Record<string, string>) {
-  const csv = parseCsv(readFileSync(file, "utf8"));
+  const csv = parseCsv(decodeFile(readFileSync(file)));
   const columns = Object.keys(def.columns);
   const mapping = autoMatch(columns, csv.headers);
   for (const c of columns) {
@@ -62,6 +73,7 @@ function load(file: string, def: TableDef, maps: Record<string, string>) {
   console.log(`\n${def.table} ← ${path.basename(file)}: ${csv.rows.length} linhas`);
   for (const c of columns) if (mapping[c] >= 0) console.log(`  ${c} ← "${csv.headers[mapping[c]]}"`);
   if (missing.length) console.log(`  sem correspondência (ficam vazias): ${missing.join(", ")}`);
+  if (missing.length === columns.length) console.log(`  cabeçalhos encontrados no CSV: ${csv.headers.map((h) => JSON.stringify(h)).join(", ") || "(nenhum)"}`);
   const rows = buildRows(csv, def.columns, mapping).map((r, i) => {
     try {
       return toColumnValues(def, r);
