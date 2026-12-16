@@ -11,6 +11,7 @@ export interface CampaignOther {
   machineId: string;
   pcs: number; // estoque a antecipar
   boxes: number | null;
+  boundary: number | null; // índice do buffer onde fica (null = produto acabado)
   where: string; // buffer onde fica ("B · Após SD75") ou produto acabado
 }
 
@@ -30,6 +31,7 @@ export interface CampaignStep {
   peakPcs: number; // maior acúmulo de peças da campanha no buffer antes desta máquina
   peakBoxes: number | null;
   bufferLabel: string | null;
+  boundary: number | null; // índice do buffer antes desta máquina (null = primeira etapa)
   others: CampaignOther[];
   issue: string | null;
 }
@@ -79,6 +81,7 @@ export function planCampaign(sc: Scenario, fa: FlowAnalysis, modelId: string, qt
       peakPcs: 0,
       peakBoxes: null,
       bufferLabel: pos.stage > 0 ? bufName(pos.stage - 1) : null,
+      boundary: pos.stage > 0 ? pos.stage - 1 : null,
       others: [],
       issue: rate > 0 ? null : "sem CT para este modelo",
     };
@@ -128,6 +131,7 @@ export function planCampaign(sc: Scenario, fa: FlowAnalysis, modelId: string, qt
         machineId: s.machineId,
         pcs: bd >= 0 ? ceilTo(pcs, mult) : pcs,
         boxes: mult > 0 ? Math.ceil(pcs / mult - 1e-6) : null,
+        boundary: bd >= 0 ? bd : null,
         where: bd >= 0 ? bufName(bd) : "produto acabado (cliente)",
       });
       need += pcs / (p.rates[o] || Infinity);
@@ -161,17 +165,67 @@ export function planCampaign(sc: Scenario, fa: FlowAnalysis, modelId: string, qt
   };
 }
 
+/** O que a campanha pede de cada buffer, comparado com o que o estudo já dimensionou. */
+export interface CampaignBufferRow {
+  boundary: number;
+  label: string; // "B · Após SD75"
+  modelId: string;
+  isCampaignModel: boolean;
+  needPcs: number; // estoque do modelo durante a campanha
+  needBoxes: number | null;
+  sizedPcs: number; // capacidade já dimensionada para o modelo nesse buffer
+  sizedBoxes: number | null;
+  extraPcs: number; // o que passa do dimensionado (0 = cabe)
+  extraBoxes: number | null;
+}
+
+export function campaignBuffers(sc: Scenario, fa: FlowAnalysis, plan: CampaignPlan, modelId: string): CampaignBufferRow[] {
+  const rows: CampaignBufferRow[] = [];
+  const label = (bd: number) => `${sc.buffers[bd]?.code ?? ""} · ${sc.buffers[bd]?.name ?? ""}`.trim();
+  const add = (bd: number, m: string, needPcs: number, isCampaignModel: boolean) => {
+    const mult = Math.max(0, sc.multiples[m]?.[bd] ?? 0);
+    const sizedPcs = fa.buffers.find((b) => b.key === `${m}|${bd}`)?.capacityPcs ?? 0;
+    const extraPcs = Math.max(0, needPcs - sizedPcs);
+    const dup = rows.findIndex((r) => r.boundary === bd && r.modelId === m);
+    if (dup >= 0 && rows[dup].needPcs >= needPcs) return;
+    if (dup >= 0) rows.splice(dup, 1);
+    rows.push({
+      boundary: bd,
+      label: label(bd),
+      modelId: m,
+      isCampaignModel,
+      needPcs,
+      needBoxes: mult > 0 ? Math.ceil(needPcs / mult - 1e-6) : null,
+      sizedPcs,
+      sizedBoxes: mult > 0 ? Math.round(sizedPcs / mult) : null,
+      extraPcs,
+      extraBoxes: mult > 0 ? Math.ceil(extraPcs / mult - 1e-6) : null,
+    });
+  };
+  for (const s of plan.steps) {
+    if (s.boundary != null && s.peakPcs > 0) add(s.boundary, modelId, s.peakPcs, true);
+    for (const o of s.others) if (o.boundary != null) add(o.boundary, o.modelId, o.pcs, false);
+  }
+  return rows;
+}
+
 // ---------- análises "e se" ----------
 export interface WhatIf {
   baseBoxes: number;
+  basePcs: number; // estoque necessário somado dos buffers, sem arredondar a caixas
   smed: { pct: number; boxes: number }[]; // redução da troca em todas as máquinas
-  opportunities: { machineId: string; name: string; action: string; saved: number }[];
+  // saved = caixas economizadas; savedPcs = peças economizadas (sem arredondar a caixas, por isso mostra
+  // melhorias menores que uma caixa)
+  opportunities: { machineId: string; name: string; action: string; saved: number; savedPcs: number }[];
 }
 
 const boxesOf = (fa: FlowAnalysis) => (fa.feasible ? fa.totals.containers : NaN);
+/** Estoque necessário somado de todos os buffers, em peças, sem arredondar a contenedor. */
+const pcsOf = (fa: FlowAnalysis) => (fa.feasible ? fa.supermarkets.reduce((a, s) => a + s.sumOfPeaks, 0) : NaN);
 
 export function whatIf(sc: Scenario, fa: FlowAnalysis): WhatIf {
   const baseBoxes = boxesOf(fa);
+  const basePcs = pcsOf(fa);
   const ids = sc.machines.map((k) => k.id);
   const smed = [0, 25, 50, 75].map((pct) => ({
     pct,
@@ -182,28 +236,30 @@ export function whatIf(sc: Scenario, fa: FlowAnalysis): WhatIf {
     if (!p.members.length) continue;
     if (p.cyclic) {
       const r = analyzeFlow(sc, { setupFactor: { [p.id]: 0.5 } });
-      opportunities.push({ machineId: p.id, name: p.name, action: "Troca −50%", saved: baseBoxes - boxesOf(r) });
+      opportunities.push({ machineId: p.id, name: p.name, action: "Troca −50%", saved: baseBoxes - boxesOf(r), savedPcs: basePcs - pcsOf(r) });
     }
     const c = analyzeFlow(sc, { ctFactor: { [p.id]: 0.9 } });
-    opportunities.push({ machineId: p.id, name: p.name, action: "CT −10%", saved: baseBoxes - boxesOf(c) });
+    opportunities.push({ machineId: p.id, name: p.name, action: "CT −10%", saved: baseBoxes - boxesOf(c), savedPcs: basePcs - pcsOf(c) });
   }
-  opportunities.sort((a, b) => (b.saved || 0) - (a.saved || 0));
-  return { baseBoxes, smed, opportunities: opportunities.filter((o) => Number.isFinite(o.saved) && o.saved > 0) };
+  opportunities.sort((a, b) => (b.savedPcs || 0) - (a.savedPcs || 0));
+  return { baseBoxes, basePcs, smed, opportunities: opportunities.filter((o) => Number.isFinite(o.savedPcs) && o.savedPcs >= 1) };
 }
 
 // ---------- curvas por máquina e por quantidade de campanha ----------
 export interface CurvePoint {
   label: string; // tempo real (ex.: "2,5 min", "28,8 s")
   pct: string; // variação (ex.: "−50%")
-  value: number | null; // null = sem capacidade
+  value: number | null; // estoque necessário somado, em peças sem arredondar; null = sem capacidade
+  boxes: number | null; // o mesmo estoque em caixas (null = sem capacidade ou sem pcs/caixa)
   today: boolean;
 }
 export interface Curve {
-  unit: "caixas" | "pcs";
+  unit: "pcs";
   points: CurvePoint[];
 }
-const sizeOf = (fa: FlowAnalysis, unit: "caixas" | "pcs") =>
-  !fa.feasible ? null : unit === "caixas" ? fa.totals.containers : Math.round(fa.totals.capacityPcs);
+// Em peças sem arredondar: o arredondamento a caixas inteiras (mínimo de 1 caixa por modelo) esconde as melhorias pequenas.
+const sizeOf = (fa: FlowAnalysis) => (!fa.feasible ? null : Math.round(fa.supermarkets.reduce((a, s) => a + s.sumOfPeaks, 0)));
+const boxesNow = (fa: FlowAnalysis) => (!fa.feasible || !(fa.totals.containers > 0) ? null : fa.totals.containers);
 
 const fmtNum = (v: number) => (Math.round(v * 10) / 10).toLocaleString(NUM_LOCALE, { maximumFractionDigits: 1 });
 const rangeTxt = (vals: number[], f: number, unit: string) => {
@@ -213,9 +269,8 @@ const rangeTxt = (vals: number[], f: number, unit: string) => {
   return Math.abs(hi - lo) < 0.05 ? `${fmtNum(lo)} ${unit}` : `${fmtNum(lo)}–${fmtNum(hi)} ${unit}`;
 };
 
-/** Supermercado total variando a troca ou o CT de uma única máquina, com os tempos reais. */
+/** Estoque necessário nos buffers variando a troca ou o CT de uma única máquina, com os tempos reais. */
 export function machineCurve(sc: Scenario, fa: FlowAnalysis, machineId: string, kind: "troca" | "ct"): Curve {
-  const unit = fa.totals.containers > 0 ? "caixas" : "pcs";
   const k = sc.machines.find((x) => x.id === machineId);
   const members = fa.machines[machineId]?.members ?? [];
   const setups: number[] = [];
@@ -230,9 +285,9 @@ export function machineCurve(sc: Scenario, fa: FlowAnalysis, machineId: string, 
     const f = kind === "troca" ? 1 - pct / 100 : 1 + pct / 100;
     const label = kind === "troca" ? rangeTxt(setups.length ? setups : [k?.setupMin ?? 0], f, "min") : rangeTxt(cts, f, "s");
     const pctTxt = today ? "Hoje" : kind === "troca" ? (pct === 100 ? "Sem troca" : `−${pct}%`) : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`;
-    return { label, pct: pctTxt, value: sizeOf(r, unit), today };
+    return { label, pct: pctTxt, value: sizeOf(r), boxes: boxesNow(r), today };
   });
-  return { unit, points };
+  return { unit: "pcs", points };
 }
 
 export interface CampaignCurvePoint {

@@ -11,8 +11,8 @@
 //    sua folga (ou a regra da planta, se maior). Lote = demanda no intervalo. Horas extras
 //    configuradas = a máquina roda nas pausas, o que aumenta a folga e reduz o lote.
 // 5. Buffer = oscilação da máquina anterior + oscilação da seguinte (sem sincronia de sequência,
-//    pior alinhamento) + pausas + segurança. Supermercado = maior soma simultânea dos modelos,
-//    arredondada a contenedores.
+//    pior alinhamento) + pausas + segurança. Supermercado = soma do que cada modelo precisa
+//    guardar, cada um arredondado a contenedores (o máximo simultâneo fica só como referência).
 import { bestCycle, routePositions, setupCost, type MachineDef, type Scenario } from "./buffer-engine";
 
 const EPS = 1e-9;
@@ -110,8 +110,10 @@ export interface Supermarket {
   pairs: string[];
   sumOfPeaks: number;
   simultaneousPcs: number;
-  capacityPcs: number; // máx. Σ peças arredondadas ao contenedor, simultâneo
-  containers: number | null; // máx. Σ contenedores simultâneos (null se faltar múltiplo)
+  capacityPcs: number; // Σ da capacidade de cada modelo (cada um arredondado ao contenedor): o espaço que o supermercado precisa reservar
+  containers: number | null; // Σ dos contenedores de cada modelo (null se faltar múltiplo)
+  simultaneousCapacityPcs: number; // máx. Σ peças arredondadas ao contenedor, simultâneo (só referência)
+  simultaneousContainers: number | null; // máx. Σ contenedores simultâneos (só referência)
   startPcs: number;
   peakAt: number;
   open: number;
@@ -651,13 +653,17 @@ export function analyzeFlow(sc: Scenario, opts: { setupFactor?: Record<string, n
         if (c > cont) cont = c;
       }
     }
+    // Supermercado é por modelo: cada um precisa do seu próprio espaço, então o total é a soma
+    // do que cada modelo precisa guardar (e não o máximo simultâneo, que supõe espaço compartilhado).
     supermarkets.push({
       boundary: bd,
       pairs: list.map((x) => x.key),
       sumOfPeaks: ok.reduce((a2, x) => a2 + x.maxPcs, 0),
       simultaneousPcs: simPcs,
-      capacityPcs: cap,
-      containers: ok.length && allMult ? cont : null,
+      capacityPcs: ok.reduce((a2, x) => a2 + (x.capacityPcs ?? 0), 0),
+      containers: ok.length && allMult ? ok.reduce((a2, x) => a2 + (x.containers ?? 0), 0) : null,
+      simultaneousCapacityPcs: cap,
+      simultaneousContainers: ok.length && allMult ? cont : null,
       startPcs: ok.reduce((a2, x) => a2 + x.startPcs, 0),
       peakAt,
       open: list.length - ok.length,

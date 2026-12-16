@@ -661,8 +661,7 @@ function BufferDetail({ sc, fa, b, recs, onBack }: { sc: Scenario; fa: FlowAnaly
           {b.curveH > 0 && <TrajectoryChart b={b} cycleH={b.curveH} />}
           {sm && sm.pairs.length > 1 && (
             <p className="text-sm text-muted-foreground">
-              No supermercado {code}, os modelos somam no máximo {fmt0(sm.simultaneousPcs)} pcs ao mesmo tempo (soma dos picos individuais:{" "}
-              {fmt0(sm.sumOfPeaks)}).
+              {`No supermercado ${code}, cada modelo reserva o seu espaço: ${fmt0(sm.capacityPcs)} pcs no total (soma dos picos individuais: ${fmt0(sm.sumOfPeaks)}; máximo ao mesmo tempo: ${fmt0(sm.simultaneousPcs)}).`}
             </p>
           )}
         </>
@@ -1563,8 +1562,8 @@ function CalcPanel({ sc, fa }: { sc: Scenario; fa: FlowAnalysis }) {
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">4. Supermercados</h3>
         <p className="text-xs text-muted-foreground">
-          Capacidade = maior estoque simultâneo de todos os modelos, arredondado a contenedores. A soma dos picos individuais aparece só como
-          comparação.
+          Capacidade = soma do que cada modelo precisa guardar, cada um arredondado a contenedores: cada modelo tem o seu espaço no supermercado. O
+          máximo simultâneo, que supõe espaço dividido entre modelos, aparece só como comparação.
         </p>
         <div className="overflow-x-auto">
           <Table>

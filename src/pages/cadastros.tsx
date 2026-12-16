@@ -226,7 +226,7 @@ export function CadastrosPage() {
                         {usage.isLoading && kind !== "linha" ? (
                           "…"
                         ) : u.length ? (
-                          <span title={u.map((s) => s.name).join(", ")} data-no-translate>
+                          <span title={u.map((s) => s.name).join(", ")} data-no-translate-en>
                             {kind === "linha" ? `${u.length} cell${u.length > 1 ? "s" : ""}` : `${u.length} stud${u.length > 1 ? "ies" : "y"}`}
                           </span>
                         ) : (

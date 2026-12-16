@@ -1,7 +1,7 @@
 // Testes de regressão do motor de buffers. Valores esperados calculados à mão (ver comentários).
 // Executar: bundle com esbuild e rodar com node (ver tests/README.md).
 import { analyzeFlow, type FlowAnalysis } from "../src/lib/flow-engine";
-import { campaignCurve, machineCurve, planCampaign } from "../src/lib/flow-campaign";
+import { campaignBuffers, campaignCurve, machineCurve, planCampaign } from "../src/lib/flow-campaign";
 import type { MachineDef, ModelDef, Scenario } from "../src/lib/buffer-engine";
 
 let failures = 0;
@@ -212,7 +212,9 @@ function checkCapacity(name: string, sc: Scenario, fa: FlowAnalysis) {
   const fa = analyzeFlow(sc);
   is("capacidade X", buf(fa, "X|0").capacityPcs, 30);
   is("contenedores X", buf(fa, "X|0").containers, 3);
-  is("contenedores simultâneos", fa.supermarkets[0].containers, 5);
+  // O total do supermercado é a soma por modelo (X 3 + Y 3); o máximo simultâneo (5) fica só como referência.
+  is("contenedores do supermercado (soma por modelo)", fa.supermarkets[0].containers, 6);
+  is("contenedores simultâneos (referência)", fa.supermarkets[0].simultaneousContainers, 5);
 }
 
 // 9. Upstream em lote e downstream em lote (duas máquinas com troca em sequência) – trajetórias.
@@ -278,7 +280,12 @@ function checkCapacity(name: string, sc: Scenario, fa: FlowAnalysis) {
   console.log("\n11. Curvas");
   const mc = machineCurve(sc, fa, "A", "troca");
   is("curva de troca: 5 pontos, hoje no 1º", [mc.points.length, mc.points[0].today], [5, true]);
-  is("troca menor nunca aumenta o supermercado", mc.points.every((p, i) => i === 0 || p.value == null || mc.points[i - 1].value == null || p.value <= mc.points[i - 1].value!), true);
+  is("a curva é em peças, sem arredondar a caixas", [mc.unit, mc.points[0].value, mc.points[0].boxes != null], ["pcs", Math.round(fa.supermarkets.reduce((a, s) => a + s.sumOfPeaks, 0)), true]);
+  const cb = campaignBuffers(sc, fa, c, "X");
+  is("campanha: o buffer de X antes de F precisa do pico da campanha", cb.some((r) => r.isCampaignModel && r.needPcs === 300), true);
+  is("campanha: Y antecipado aparece no buffer da A", cb.some((r) => !r.isCampaignModel && r.modelId === "Y" && r.needPcs === 150), true);
+  is("campanha: o que passa do dimensionado nunca é negativo", cb.every((r) => r.extraPcs >= 0 && Math.abs(r.extraPcs - Math.max(0, r.needPcs - r.sizedPcs)) < 1e-9), true);
+  is("troca menor nunca aumenta o supermercado",mc.points.every((p, i) => i === 0 || p.value == null || mc.points[i - 1].value == null || p.value <= mc.points[i - 1].value!), true);
   const ct = machineCurve(sc, fa, "A", "ct");
   is("CT +20% na A deixa sem capacidade ou maior", ct.points[4].value == null || ct.points[4].value >= (ct.points[2].value ?? 0), true);
   const cc = campaignCurve(sc, fa, "X", 600);

@@ -221,7 +221,7 @@ function Editor({ initial }: { initial: YScenario }) {
               </Badge>
             )}
           </h1>
-          <p className="text-sm text-muted-foreground" data-no-translate>
+          <p className="text-sm text-muted-foreground" data-no-translate-en>
             {`Plant ${plantLabel(s.plant)} · ${s.cell}`}
           </p>
         </div>
@@ -424,8 +424,8 @@ function Editor({ initial }: { initial: YScenario }) {
           <ul className="grid gap-2 lg:grid-cols-2">
             {recs.map((r) => (
               <li key={r.id} className={cn("flex flex-col gap-2 rounded-lg border-l-4 bg-muted/30 p-3 text-sm", REC_TONE[r.tone])}>
-                <p className="font-medium" data-no-translate>{r.title}</p>
-                {r.detail && <p className="text-muted-foreground" data-no-translate>{r.detail}</p>}
+                <p className="font-medium" data-no-translate-en>{r.title}</p>
+                {r.detail && <p className="text-muted-foreground" data-no-translate-en>{r.detail}</p>}
                 {r.move && (
                   <div>
                     <Button size="sm" variant="outline" onClick={() => moveTo(r.move!.elementId, r.move!.toOperatorId, null)}>

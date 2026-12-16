@@ -145,7 +145,8 @@ const EXACT: Record<string, string> = {
   Cancelar: "Cancel",
   Criar: "Create",
   Fechar: "Close",
-  Sair: "Leave",
+  Sair: "Sign out",
+  Atualizar: "Refresh",
   Remover: "Remove",
   Salvar: "Save",
   Descartar: "Discard",
@@ -309,8 +310,8 @@ const EXACT: Record<string, string> = {
   Campanha: "Campaign",
   "Modelos que passam por máquina com troca rodam em lote igual à demanda do intervalo dessa máquina. O maior lote do roteiro aparece abaixo.":
     "Models that pass through a machine with changeover run in lots equal to the demand within that machine's interval. The largest lot on the route is shown below.",
-  "Capacidade = maior estoque simultâneo de todos os modelos, arredondado a contenedores. A soma dos picos individuais aparece só como comparação.":
-    "Capacity = the largest simultaneous stock of all models, rounded to containers. The sum of individual peaks is shown only for comparison.",
+  "Capacidade = soma do que cada modelo precisa guardar, cada um arredondado a contenedores: cada modelo tem o seu espaço no supermercado. O máximo simultâneo, que supõe espaço dividido entre modelos, aparece só como comparação.":
+    "Capacity = the sum of what each model needs to store, each rounded to containers: each model has its own space in the supermarket. The simultaneous maximum, which assumes space shared between models, is shown only for comparison.",
   // análise
   "Carga por máquina (h/dia)": "Load per machine (h/day)",
   "Onde está o gargalo e quem tem folga?": "Where is the bottleneck and who has spare time?",
@@ -375,6 +376,43 @@ const EXACT: Record<string, string> = {
     "Could not check your access. Reload the page or contact the app administrator.",
   "Sem acesso": "No access",
   "Usuários e acessos": "Users and access",
+  // revisão da análise e da campanha
+  "O tempo de troca é calculado no intervalo mínimo da máquina e usa toda a folga dela; por isso a barra fecha na linha tracejada. A folga real de uma máquina com troca é a que sobra depois da produção.":
+    "Changeover time is calculated at the machine's minimum interval and uses all of its spare time, so the bar always reaches the dashed line. The real spare time of a machine with changeover is what is left after production.",
+  "Lotes grandes vêm de pouca folga ou troca longa na máquina. Pausas são peças de máquinas que rodam nas paradas (horas extras). A segurança vem da cobertura informada nos parâmetros.":
+    "Large lots come from little spare time or long changeovers on the machine. Break pieces come from machines that run during stops (extra hours). Safety comes from the coverage entered in the parameters.",
+  "lotes da máquina anterior": "upstream machine lots",
+  "lotes da máquina seguinte": "downstream machine lots",
+  pausas: "breaks",
+  segurança: "safety",
+  "Onde atacar primeiro (peças economizadas)": "Where to act first (pieces saved)",
+  "Troca −50% ou CT −10%, uma máquina por vez. As caixas aparecem ao passar o mouse.": "Changeover −50% or CT −10%, one machine at a time. Boxes appear on hover.",
+  "Nenhuma melhoria isolada reduz o estoque com os dados atuais.": "No single improvement reduces stock with the current data.",
+  "Só aparecem as máquinas em que a melhoria reduz o estoque. Máquinas que não definem o ciclo, ou que não têm troca, quase não mudam o resultado.":
+    "Only machines where the improvement reduces stock are shown. Machines that do not set the cycle, or have no changeover, barely change the result.",
+  Peças: "Pieces",
+  Estoque: "Stock",
+  "Estoque necessário": "Stock needed",
+  Prazo: "Lead time",
+  Alavanca: "Lever",
+  "O que é uma campanha": "What a campaign is",
+  "É quando a montagem final roda uma quantidade de um só modelo, seguida (pedido grande, recuperação de atraso ou lote fechado). Enquanto isso, as outras montagens continuam consumindo os outros modelos, então as máquinas compartilhadas precisam deixar estoque deles pronto antes.":
+    "It is when final assembly runs a quantity of a single model in a row (large order, catching up on backlog or a closed lot). Meanwhile, the other assemblies keep consuming the other models, so the shared machines must have stock of them ready beforehand.",
+  "Informe o modelo e a quantidade para ver quando começar a preparar, o que precisa estar nos buffers e se isso cabe no que o estudo já dimensionou.":
+    "Enter the model and quantity to see when to start preparing, what must be in the buffers and whether it fits what the study has already sized.",
+  "Começar a preparar": "Start preparing",
+  "Montagem final começa com": "Final assembly starts with",
+  "Duração da campanha": "Campaign duration",
+  "O que a campanha pede dos buffers": "What the campaign asks of the buffers",
+  "Tudo o que a campanha pede cabe no que o estudo já dimensionou.": "Everything the campaign asks for fits what the study has already sized.",
+  "Precisa na campanha": "Needed in the campaign",
+  "Já dimensionado": "Already sized",
+  "modelo da campanha": "campaign model",
+  "estoque antecipado": "stock built ahead",
+  cabe: "fits",
+  "O zero da direita é o fim da campanha; os números à esquerda são horas antes dele.": "The zero on the right is the end of the campaign; the numbers on the left are hours before it.",
+  "Estoque necessário nos buffers (pcs, sem arredondar a caixas) mudando só a troca ou o CT da máquina escolhida.":
+    "Stock needed in the buffers (pcs, not rounded to boxes) changing only the changeover or CT of the chosen machine.",
 };
 
 type Rule = [RegExp, string];
@@ -393,11 +431,31 @@ const RULES: Rule[] = [
   [/^Planta (\d\d – .+)$/, "Plant $1"],
   [/^Planta (\d.*)$/, "Plant $1"],
   [/^Nenhum dimensionamento na planta (.+)\.$/, "No sizings in plant $1."],
-  [/^ · (.+) – Planta (.+)$/, " · $1 – Plant $2"],
-  [/^ · (.+) – Todas as plantas$/, " · $1 – All plants"],
+  [/^· (.+) – Planta (.+)$/, "· $1 – Plant $2"],
+  [/^· (.+) – Todas as plantas$/, "· $1 – All plants"],
   [/^Olá,\s*$/, "Hello, "],
   [/^definido por (.+)$/, "set by $1"],
-  [/^(\d+) caixas?$/, "$1 box(es)"],
+  [/^1 caixa$/, "1 box"],
+  [/^(.+) caixas$/, "$1 boxes"],
+  [/^1 caixa \((.+)\)$/, "1 box ($1)"],
+  [/^(.+?) pcs \(((?:(?!\/cx).)+)\)$/, "$1 pcs ($2)"],
+  [/^faltam (.+)$/, "missing $1"],
+  [/^Faltam (.+) em (.+) além do dimensionado\.$/, "Missing $1 across $2 beyond what was sized."],
+  [/^Em caixas: ([^.]+)\.\s*(.*)$/, "In boxes: $1. $2"],
+  [/^([^:.]+?) · (Troca|CT) ([−+-]?\d+%)$/, "$1 · $2 $3"],
+  [/^(.+) legend icon$/, "$1 legend icon"],
+  [/^(.+?): (\d[\d.,]* (?:caixas?|pcs)) em (.+)$/, "$1: $2 in $3"],
+  [/^Maior carga: (.+?), (\S+) \((.+?) de (.+?) por dia\)\. Linha tracejada = (.+?) da linha\.$/, "Highest load: $1, $2 ($3 of $4 per day). Dashed line = $5 of line time."],
+  [/^Maior buffer: (.+?), (.+?) pcs, principalmente de (.+)\.$/, "Largest buffer: $1, $2 pcs, mainly from $3."],
+  [/^Maior ganho: (.+?), −(.+?) pcs \((.+)\)\.$/, "Biggest gain: $1, −$2 pcs ($3)."],
+  [/^O ciclo é definido por (.+): melhorias nela tendem a render mais\.$/, "The cycle is set by $1: improvements there tend to pay off more."],
+  [/^antes do fim da campanha \(≈ (.+) dias de (.+)\)$/, "before the campaign ends (≈ $1 days of $2)"],
+  [/^antes do fim da campanha \(≈ (.+) dia de (.+)\)$/, "before the campaign ends (≈ $1 day of $2)"],
+  [/^quem define: (.+)$/, "set by: $1"],
+  [/^de (.+) no buffer (.*), para a (.+) começar sem parar$/, "of $1 in buffer $2, for $3 to start without stopping"],
+  [/^para (.+) pcs na velocidade plena da (.*)$/, "for $1 pcs at the full speed of $2"],
+  [/^No supermercado (.+?), cada modelo reserva o seu espaço: (.+?) pcs no total \(soma dos picos individuais: (.+?); máximo ao mesmo tempo: (.+?)\)\.$/,
+    "In supermarket $1, each model reserves its own space: $2 pcs in total (sum of individual peaks: $3; maximum at the same time: $4)."],
   [/^(\d+) cx$/, "$1 bx"],
   [/^(.+) caixas · (.+) pcs$/, "$1 boxes · $2 pcs"],
   [/^(.+) caixas \((.+)\)$/, "$1 boxes ($2)"],
@@ -542,10 +600,384 @@ const TERMS: [string, string][] = [
   [" no ", " on "],
 ];
 const TERM_RE = TERMS.map(([pt, en]) => [new RegExp(pt.trim() === pt ? `\\b${pt}\\b` : pt.replace(/[/]/g, "\\/"), "g"), en] as [RegExp, string]);
-const PT_HINT = /[ãõçáéíóúâêô]|\b(de|da|do|não|com|para|por|uma?|os|as|é)\b/i;
+const PT_HINT = /[ãõçáéíóúâêô]|\b(de|da|do|não|com|para|por|uma?|os|as|é|sem|ou|em|ao|dos|das|nas|nos)\b/i;
+
+// ---------- Português: telas que o app escreve em inglês (acessos, cadastros, plantas, importação, Yamazumi) ----------
+// Só é usado quando o idioma é Português. Frases exatas primeiro, depois frases com valores; o texto que não casa fica como está.
+const PT_EXACT: Record<string, string> = {
+  // módulos e menu
+  "Size the WIP buffers between cells: changeover cycle, campaign, boxes per buffer and recommendations.":
+    "Dimensione os buffers WIP entre as células: ciclo de troca, campanha, caixas por buffer e recomendações.",
+  "Operator balance per cell: work elements, bottleneck, balancing efficiency and rebalancing simulation.":
+    "Balanceamento de operadores por célula: elementos de trabalho, gargalo, eficiência de balanceamento e simulação de rebalanceamento.",
+  "Choose a module": "Escolha um módulo",
+  Open: "Abrir",
+  "Active division": "Divisão ativa",
+  "Active plant": "Planta ativa",
+  division: "divisão",
+  plant: "planta",
+  "Import data": "Importar dados",
+  Close: "Fechar",
+  "Sign-in uses the person's Nexteer account.": "O login usa a conta Nexteer da pessoa.",
+  "Simulation — nothing is saved": "Simulação — nada é salvo",
+  "Group by category": "Agrupar por categoria",
+  "Machine (outside the cycle)": "Máquina (fora do ciclo)",
+  "Add model": "Adicionar modelo",
+  "Add element": "Adicionar elemento",
+  Add: "Adicionar",
+  "Remove demo data": "Remover dados de demonstração",
+  "No Yamazumi scenarios in this plant yet.": "Ainda não há cenários Yamazumi nesta planta.",
+  "In development": "Em desenvolvimento",
+  "Master data": "Cadastros",
+  "Lines, cells, models and machines of this plant, shared by both modules. You can correct, merge and deactivate items.":
+    "Linhas, células, modelos e máquinas desta planta, compartilhados pelos dois módulos. Você pode corrigir, mesclar e desativar itens.",
+  "Lines, cells, models and machines of this plant, shared by both modules.":
+    "Linhas, células, modelos e máquinas desta planta, compartilhados pelos dois módulos.",
+  // palavras soltas e cabeçalhos
+  Save: "Salvar",
+  "Saving…": "Salvando…",
+  Saved: "Salvo",
+  "Saved.": "Salvo.",
+  Cancel: "Cancelar",
+  Create: "Criar",
+  "Creating…": "Criando…",
+  Delete: "Excluir",
+  "Deleted.": "Excluído.",
+  Remove: "Remover",
+  Replace: "Substituir",
+  Merge: "Mesclar",
+  "Merging…": "Mesclando…",
+  Keep: "Manter",
+  "Choose…": "Escolha…",
+  Search: "Buscar",
+  Name: "Nome",
+  Status: "Situação",
+  Active: "Ativo",
+  Inactive: "Inativo",
+  Activate: "Ativar",
+  Number: "Número",
+  Division: "Divisão",
+  Plant: "Planta",
+  Plants: "Plantas",
+  Person: "Pessoa",
+  Role: "Perfil",
+  Actions: "Ações",
+  All: "Todas",
+  Owner: "Dono do app",
+  Line: "Linha",
+  Lines: "Linhas",
+  Cell: "Célula",
+  Cells: "Células",
+  Model: "Modelo",
+  Models: "Modelos",
+  Machine: "Máquina",
+  Machines: "Máquinas",
+  line: "linha",
+  lines: "linhas",
+  cell: "célula",
+  cells: "células",
+  model: "modelo",
+  models: "modelos",
+  machine: "máquina",
+  machines: "máquinas",
+  Table: "Tabela",
+  Columns: "Colunas",
+  Operators: "Operadores",
+  Operator: "Operador",
+  Element: "Elemento",
+  Category: "Categoria",
+  Activity: "Atividade",
+  Scenario: "Cenário",
+  Description: "Descrição",
+  Bottleneck: "Gargalo",
+  Untitled: "Sem título",
+  "(no name)": "(sem nome)",
+  Manual: "Manual",
+  Walk: "Caminhada",
+  Wait: "Espera",
+  Draft: "Rascunho",
+  "In review": "Em revisão",
+  Approved: "Aprovado",
+  Obsolete: "Obsoleto",
+  "Used in": "Usado em",
+  "Not used": "Não usado",
+  "Changeover (min)": "Troca (min)",
+  "Default changeover (min)": "Troca padrão (min)",
+  "Cell (optional)": "Célula (opcional)",
+  "OEE (%)": "OEE (%)",
+  // perfis
+  Admin: "Administrador",
+  "Plant lead": "Responsável da planta",
+  "Plant editor": "Editor da planta",
+  Viewer: "Visualizador",
+  "All plants; edits everything and manages users": "Todas as plantas; edita tudo e gerencia usuários",
+  "Edits own plants and grants access in them": "Edita as próprias plantas e libera acesso nelas",
+  "Edits sizings of own plants": "Edita os dimensionamentos das próprias plantas",
+  "Views the plants granted, no editing": "Vê as plantas liberadas, sem editar",
+  // acessos
+  "Users and access": "Usuários e acessos",
+  "Only Admins and Plant leads can manage users.": "Somente Administradores e Responsáveis de planta podem gerenciar usuários.",
+  "Choose a person.": "Escolha uma pessoa.",
+  "Choose at least one plant.": "Escolha ao menos uma planta.",
+  "This person is the app owner. Their access cannot be changed.": "Esta pessoa é a dona do app. O acesso não pode ser alterado.",
+  "This person already has access. Edit the existing row.": "Esta pessoa já tem acesso. Edite a linha existente.",
+  "Access saved.": "Acesso salvo.",
+  "Could not save in SharePoint. Try again.": "Não foi possível salvar no SharePoint. Tente de novo.",
+  "The person will no longer open the app's sizings.": "A pessoa deixará de abrir os dimensionamentos do app.",
+  "Access removed.": "Acesso removido.",
+  "Could not remove in SharePoint. Try again.": "Não foi possível remover no SharePoint. Tente de novo.",
+  "You are an Admin.": "Você é Administrador.",
+  "Permanent admin. Cannot be changed or removed.": "Administrador permanente. Não pode ser alterado nem removido.",
+  "Edit access": "Editar acesso",
+  "Add person": "Adicionar pessoa",
+  "Search by name or email": "Buscar por nome ou e-mail",
+  "e.g. Maria Silva": "ex.: Maria Silva",
+  "Searching…": "Buscando…",
+  "plants: all": "plantas: todas",
+  // cadastros
+  "Enter a name.": "Informe um nome.",
+  "Choose the item to keep.": "Escolha o item que será mantido.",
+  "Could not merge in SharePoint. Try again.": "Não foi possível mesclar no SharePoint. Tente de novo.",
+  "It is not used by any study.": "Não é usado em nenhum estudo.",
+  "Could not delete in SharePoint. Try again.": "Não foi possível excluir no SharePoint. Tente de novo.",
+  "You can add, correct, merge and deactivate items.": "Você pode adicionar, corrigir, mesclar e desativar itens.",
+  "You can add items; the plant lead corrects and merges them.": "Você pode adicionar itens; o responsável da planta corrige e mescla.",
+  "Read only.": "Somente leitura.",
+  "Nothing matches the search.": "Nada corresponde à busca.",
+  "In use: deactivate instead": "Em uso: desative em vez de excluir",
+  "Renaming also updates every study of this plant that uses this name.": "Renomear também atualiza todos os estudos desta planta que usam este nome.",
+  "Choose the item to keep. Every study of this plant that uses the duplicate is updated, and the duplicate is deleted.":
+    "Escolha o item que será mantido. Todos os estudos desta planta que usam o duplicado são atualizados e o duplicado é excluído.",
+  // plantas
+  "Only Admins can manage divisions and plants.": "Somente Administradores podem gerenciar divisões e plantas.",
+  "Default list saved.": "Lista padrão salva.",
+  "The plant number must have 1 to 6 letters or digits.": "O número da planta deve ter de 1 a 6 letras ou dígitos.",
+  "Enter the plant name.": "Informe o nome da planta.",
+  "Choose or type a division.": "Escolha ou digite uma divisão.",
+  "Only the plant is removed from the list. Its studies, scenarios and master data stay stored. To hide a plant without deleting, deactivate it.":
+    "Somente a planta sai da lista. Os estudos, cenários e cadastros dela continuam guardados. Para esconder uma planta sem excluir, desative-a.",
+  "Divisions and plants": "Divisões e plantas",
+  'The list "Plantas" in SharePoint is empty, so the app uses the built-in list below. Save it once to start editing.':
+    'A lista "Plantas" no SharePoint está vazia, então o app usa a lista padrão abaixo. Salve-a uma vez para começar a editar.',
+  "Load the default list": "Carregar a lista padrão",
+  "Deactivate: hides the plant, keeps its data": "Desativar: esconde a planta e mantém os dados",
+  "Edit plant": "Editar planta",
+  "Add plant": "Adicionar planta",
+  "The plant number links studies, scenarios and access to the plant, so it cannot be changed.":
+    "O número da planta liga estudos, cenários e acessos à planta, por isso não pode ser alterado.",
+  "Studies, scenarios and master data of a new plant start empty.": "Estudos, cenários e cadastros de uma planta nova começam vazios.",
+  "Pick an existing division or type a new name to create one.": "Escolha uma divisão existente ou digite um novo nome para criar uma.",
+  // importação
+  "Import data (CSV)": "Importar dados (CSV)",
+  Import: "Importar",
+  "Importing…": "Importando…",
+  "Import results": "Resultado da importação",
+  "Could not check your access.": "Não foi possível verificar o seu acesso.",
+  "Admins only": "Somente administradores",
+  "Only admins can import data.": "Somente administradores podem importar dados.",
+  "In SharePoint, open each list, choose Export → Export to CSV, and import the file into the matching table here.":
+    "No SharePoint, abra cada lista, escolha Exportar → Exportar para CSV e importe o arquivo na tabela correspondente aqui.",
+  "CSV file": "Arquivo CSV",
+  "No file selected": "Nenhum arquivo selecionado",
+  "Choose a CSV exported from the SharePoint list.": "Escolha um CSV exportado da lista do SharePoint.",
+  "Table column": "Coluna da tabela",
+  "CSV column": "Coluna do CSV",
+  "First value": "Primeiro valor",
+  "— none —": "— nenhuma —",
+  "Replace the data already in this table": "Substituir os dados que já estão nesta tabela",
+  // Yamazumi: lista
+  "Demo data already exists in this plant.": "Já existem dados de demonstração nesta planta.",
+  "Could not create the demo data in SharePoint. Try again.": "Não foi possível criar os dados de demonstração no SharePoint. Tente de novo.",
+  "Remove demo data?": "Remover os dados de demonstração?",
+  "Deletes only scenarios, lines, cells and models whose name starts with DEMO. Real data is not touched.":
+    "Exclui somente cenários, linhas, células e modelos cujo nome começa com DEMO. Os dados reais não são tocados.",
+  "Could not remove the demo data in SharePoint. Try again.": "Não foi possível remover os dados de demonstração no SharePoint. Tente de novo.",
+  "No line": "Sem linha",
+  "No cell": "Sem célula",
+  "Working…": "Processando…",
+  "Generate demo data": "Gerar dados de demonstração",
+  "Create the first one with “New scenario”.": "Crie o primeiro em “Novo cenário”.",
+  "New scenario": "Novo cenário",
+  "Enter a scenario name.": "Informe o nome do cenário.",
+  "Choose or type a cell.": "Escolha ou digite uma célula.",
+  "Could not create in SharePoint. Try again.": "Não foi possível criar no SharePoint. Tente de novo.",
+  "New Yamazumi scenario": "Novo cenário Yamazumi",
+  "Scenario name": "Nome do cenário",
+  "e.g. 5 operators": "ex.: 5 operadores",
+  "Description (optional)": "Descrição (opcional)",
+  // Yamazumi: cenário
+  "VA — value added": "VA — valor agregado",
+  "NNVA — necessary, no value": "NNVA — necessário, sem valor",
+  "NVA — waste": "NVA — desperdício",
+  "Single model": "Modelo único",
+  "Several models (overlay)": "Vários modelos (sobreposição)",
+  "Weighted mix": "Mix ponderado",
+  "Scenario not found.": "Cenário não encontrado.",
+  "Back to Draft?": "Voltar para Rascunho?",
+  "The scenario becomes editable again. Simulated changes on screen are discarded.": "O cenário volta a ser editável. As alterações simuladas na tela são descartadas.",
+  "Back to Draft": "Voltar para Rascunho",
+  "Scenario is a Draft again.": "O cenário voltou a ser Rascunho.",
+  "You have view access to this plant, so you can simulate (drag blocks, change operators) but nothing is saved.":
+    "Você tem acesso de visualização a esta planta: pode simular (arrastar blocos, mudar operadores), mas nada é salvo.",
+  "Use Back to Draft to edit it.": "Use Voltar para Rascunho para editar.",
+  "Ask the plant lead or an admin to move it back to Draft.": "Peça ao responsável da planta ou a um administrador para voltá-lo a Rascunho.",
+  "Give the scenario a name.": "Dê um nome ao cenário.",
+  "Scenario saved.": "Cenário salvo.",
+  "The draft and its work elements are deleted.": "O rascunho e seus elementos de trabalho são excluídos.",
+  "Undo (Ctrl+Z)": "Desfazer (Ctrl+Z)",
+  "Redo (Ctrl+Y)": "Refazer (Ctrl+Y)",
+  "Reset simulation": "Zerar simulação",
+  "Scenario CT": "CT do cenário",
+  "Work content": "Conteúdo de trabalho",
+  "Balance efficiency": "Eficiência de balanceamento",
+  "Value added": "Valor agregado",
+  "Target CT": "CT alvo",
+  "no reduction": "sem redução",
+  "Set a target to see the minimum": "Defina um alvo para ver o mínimo",
+  "Yamazumi chart": "Gráfico Yamazumi",
+  "Model shown": "Modelo exibido",
+  "Add models and work elements to see the chart.": "Adicione modelos e elementos de trabalho para ver o gráfico.",
+  "Drag a block onto any part of an operator column, or onto another block to place it before it. You can also use the Operator column in the table. Click a block to find it in the table.":
+    "Arraste um bloco para qualquer parte da coluna de um operador, ou sobre outro bloco para colocá-lo antes dele. Você também pode usar a coluna Operador na tabela. Clique em um bloco para localizá-lo na tabela.",
+  "Improvement recommendations": "Recomendações de melhoria",
+  "What to improve in this scenario": "O que melhorar neste cenário",
+  "Apply suggestion": "Aplicar sugestão",
+  "Simulate suggestion": "Simular sugestão",
+  "Calculated from this scenario's times. Applying a suggestion can be undone (Ctrl+Z).": "Calculado a partir dos tempos deste cenário. Aplicar uma sugestão pode ser desfeito (Ctrl+Z).",
+  "Scenario settings": "Configurações do cenário",
+  "Target CT (s, optional)": "CT alvo (s, opcional)",
+  "Removing the last operator moves its elements to the previous one.": "Remover o último operador move os elementos dele para o anterior.",
+  "Work elements": "Elementos de trabalho",
+  "No work elements yet.": "Ainda não há elementos de trabalho.",
+  "Move to operator": "Mover para operador",
+  "Element name": "Nome do elemento",
+  "Empty time = the element does not apply to that model. Machine time is shown beside the bar and does not count in the operator cycle.":
+    "Tempo vazio = o elemento não se aplica àquele modelo. O tempo de máquina aparece ao lado da barra e não conta no ciclo do operador.",
+  // Yamazumi: regras de análise e recomendações
+  "Single model mode needs exactly one model.": "O modo de modelo único precisa de exatamente um modelo.",
+  "Choose at least two models for this mode.": "Escolha ao menos dois modelos para este modo.",
+  "The mix must add up to 100%.": "O mix precisa somar 100%.",
+  "Review part presentation, kitting and tool handling to reduce the necessary support work.":
+    "Revise a apresentação das peças, o kitting e o manuseio de ferramentas para reduzir o trabalho de apoio necessário.",
+  "The scenario meets the target and is well balanced": "O cenário atende ao alvo e está bem balanceado",
+  "The scenario is well balanced": "O cenário está bem balanceado",
+  "Set a target CT to also check the number of operators.": "Defina um CT alvo para verificar também o número de operadores.",
+  "The mix average hides it: sequence the models (heijunka) and do not run them in long batches.":
+    "A média do mix esconde isso: sequencie os modelos (heijunka) e não rode em lotes longos.",
+  "Balance for the critical model or sequence the models.": "Balanceie para o modelo crítico ou sequencie os modelos.",
+};
+
+const PT_RULES: Rule[] = [
+  [/^· (.+?) – (.+)$/, "· $1 – $2"],
+  [/^Remove access for (.+)\?$/, "Remover o acesso de $1?"],
+  [/^Delete plant (.+)\?$/, "Excluir a planta $1?"],
+  [/^Delete (.+)\?$/, "Excluir $1?"],
+  [/^Replace all data in (.+)\?$/, "Substituir todos os dados de $1?"],
+  [/^(\d+) plants in (\d+) divisions\. Only Admins can change this list\. A new division is created by typing its name in a plant\.$/,
+    "$1 plantas em $2 divisões. Somente Administradores podem alterar esta lista. Uma nova divisão é criada ao digitar o nome dela em uma planta."],
+  [/^(\d+) plants in 1 division\.$/, "$1 plantas em 1 divisão."],
+  [/^(\d+) plants in (\d+) divisions\.$/, "$1 plantas em $2 divisões."],
+  [/^You manage plants (.+)\.$/, "Você gerencia as plantas $1."],
+  [/^(.+) – whole division$/, "$1 – divisão inteira"],
+  [/^"(.+)" already exists\. Use Merge to combine duplicates\.$/, '"$1" já existe. Use Mesclar para juntar duplicados.'],
+  [/^Merged into (.+?) \((\d+) study entries updated\)\.$/, "Mesclado em $1 ($2 registros de estudo atualizados)."],
+  [/^Merged into (.+)\.$/, "Mesclado em $1."],
+  [/^Plant (.+?)\. Shared by WIP Buffer and Yamazumi\.$/, "Planta $1. Compartilhado pelo WIP Buffer e pelo Yamazumi."],
+  [/^Plant (.+?)\. Models and work elements are added in the scenario\.$/, "Planta $1. Modelos e elementos de trabalho são adicionados no cenário."],
+  [/^Plant (.+?) · operator balance per cell$/, "Planta $1 · balanceamento de operadores por célula"],
+  [/^Plant (.+) already exists\.$/, "A planta $1 já existe."],
+  [/^Plant (.+)$/, "Planta $1"],
+  [/^Add (.+)$/, "Adicionar $1"],
+  [/^Edit (.+)$/, "Editar $1"],
+  [/^Merge (.+) into another item$/, "Mesclar $1 em outro item"],
+  [/^Merge (.+)$/, "Mesclar $1"],
+  [/^Remove model (.+)$/, "Remover modelo $1"],
+  [/^Remove (.+)$/, "Remover $1"],
+  [/^Deactivate (.+)$/, "Desativar $1"],
+  [/^Activate (.+)$/, "Ativar $1"],
+  [/^Delete (.+)$/, "Excluir $1"],
+  [/^1 cell$/, "1 célula"],
+  [/^(\d+) cells$/, "$1 células"],
+  [/^1 study$/, "1 estudo"],
+  [/^(\d+) studies$/, "$1 estudos"],
+  [/^1 plant$/, "1 planta"],
+  [/^(\d+) plants$/, "$1 plantas"],
+  [/^1 operators?$/, "1 operador"],
+  [/^(\d+) operators?$/, "$1 operadores"],
+  [/^No (.+) yet in this plant\.$/, "Ainda não há $1 nesta planta."],
+  [/^Existing rows in (.+?) are deleted and replaced by the (\d+) rows of (.+)\.$/, "As linhas existentes em $1 são excluídas e substituídas pelas $2 linhas de $3."],
+  [/^(.+?): (.+) rows imported \(replaced\)\.$/, "$1: $2 linhas importadas (substituídas)."],
+  [/^(.+?): (.+) rows imported\.$/, "$1: $2 linhas importadas."],
+  [/^(.+) rows imported into (.+)\.$/, "$1 linhas importadas em $2."],
+  [/^(.+?): stopped after (.+) rows — (.+)$/, "$1: parou após $2 linhas — $3"],
+  [/^(.+?) \(list (.+)\)$/, "$1 (lista $2)"],
+  [/^(\d+) rows in (.+?)\. Match each table column to a CSV column; unmatched columns stay empty\.$/, "$1 linhas em $2. Associe cada coluna da tabela a uma coluna do CSV; colunas sem par ficam vazias."],
+  [/^CSV column for (.+)$/, "Coluna do CSV para $1"],
+  [/^\(column (\d+)\)$/, "(coluna $1)"],
+  [/^Not matched: (.+)$/, "Sem par: $1"],
+  [/^(\d+) demo scenarios created, marked DEMO\.$/, "$1 cenários de demonstração criados, marcados como DEMO."],
+  [/^(\d+) demo items removed\.$/, "$1 itens de demonstração removidos."],
+  [/^Eff\. (.+)$/, "Efic. $1"],
+  [/^Cell (.+) added to Master data\.$/, "Célula $1 adicionada aos Cadastros."],
+  [/^(\d+) new item\(s\) added to Master data\.$/, "$1 novo(s) item(ns) adicionado(s) aos Cadastros."],
+  [/^This scenario is (.+?), so it is read-only\. You can simulate changes, but nothing is saved\. (.+)$/, "Este cenário está $1, por isso é somente leitura. Você pode simular alterações, mas nada é salvo. $2"],
+  [/^(−\d+) possible$/, "$1 possível"],
+  [/^Defined by (.+)$/, "Definido por $1"],
+  [/^Loss (.+)$/, "Perda $1"],
+  [/^Min\. (\d+) operators · (.+)$/, "Mín. $1 operadores · $2"],
+  [/^Target (.+)$/, "Alvo $1"],
+  [/^Model (\d+)$/, "Modelo $1"],
+  [/^Mix of (.+)$/, "Mix de $1"],
+  [/^Time for (.+)$/, "Tempo para $1"],
+  [/^(.+) · (.+) · machine$/, "$1 · $2 · máquina"],
+  [/^Cycle time (.+) is above the target (.+) \(\+(.+)\)$/, "O tempo de ciclo $1 está acima do alvo $2 (+$3)"],
+  [/^Operators above the target: (.+?)\. Move work to operators with slack or reduce the content of the bottleneck\.$/, "Operadores acima do alvo: $1. Mova trabalho para operadores com folga ou reduza o conteúdo do gargalo."],
+  [/^Move "(.+)" from (.+) to (.+)$/, 'Mover "$1" de $2 para $3'],
+  [/^The scenario CT goes from (.+?) to (.+?), within the target\.$/, "O CT do cenário vai de $1 para $2, dentro do alvo."],
+  [/^The scenario CT goes from (.+?) to (.+?), still (.+?) above the target\.$/, "O CT do cenário vai de $1 para $2, ainda $3 acima do alvo."],
+  [/^The scenario CT goes from (.+?) to (.+?)\.$/, "O CT do cenário vai de $1 para $2."],
+  [/^Theoretical minimum: (\d+) operator\(s\), today (\d+)$/, "Mínimo teórico: $1 operador(es), hoje $2"],
+  [/^Work content (.+?) ÷ target (.+?)\. Rebalancing could free (\d+) operator\(s\); start with the operator with the least load\.$/, "Conteúdo de trabalho $1 ÷ alvo $2. O rebalanceamento poderia liberar $3 operador(es); comece pelo operador com menos carga."],
+  [/^(\d+) operator\(s\) cannot reach the target: minimum is (\d+)$/, "$1 operador(es) não alcançam o alvo: o mínimo é $2"],
+  [/^Work content (.+?) ÷ target (.+?)\. Add operator\(s\) or reduce (.+?) of work content\.$/, "Conteúdo de trabalho $1 ÷ alvo $2. Adicione operador(es) ou reduza $3 de conteúdo de trabalho."],
+  [/^Balance efficiency (.+) \(below 85%\)$/, "Eficiência de balanceamento $1 (abaixo de 85%)"],
+  [/^Slack per operator: (.+?)\. Level the loads so every operator is close to the bottleneck\.$/, "Folga por operador: $1. Nivele as cargas para que todos os operadores fiquem perto do gargalo."],
+  [/^Non value added is (.+?) of the content \((.+)\)$/, "O que não agrega valor é $1 do conteúdo ($2)"],
+  [/^Kaizen candidates: (.+)\.$/, "Candidatos a kaizen: $1."],
+  [/^Necessary non value added is (.+)$/, "O necessário sem valor agregado é $1"],
+  [/^Machine "(.+)" \((.+?)\) is longer than the target (.+)$/, 'A máquina "$1" ($2) é maior que o alvo $3'],
+  [/^Machine "(.+)" \((.+?)\) is longer than the operator cycle (.+)$/, 'A máquina "$1" ($2) é maior que o ciclo do operador $3'],
+  [/^The machine limits the output for (.+?), even if the operator has slack\. Reduce the machine time or add machine capacity\.$/, "A máquina limita a saída de $1, mesmo que o operador tenha folga. Reduza o tempo de máquina ou aumente a capacidade de máquina."],
+  [/^The machine limits the output, even if the operator has slack\. Reduce the machine time or add machine capacity\.$/, "A máquina limita a saída, mesmo que o operador tenha folga. Reduza o tempo de máquina ou aumente a capacidade de máquina."],
+  [/^(.+) above the target$/, "$1 acima do alvo"],
+  [/^(.+) vs target (.+?)\. (.+)$/, "$1 contra o alvo $2. $3"],
+];
+
+// Trechos soltos (dicas de kaizen e semelhantes) que aparecem dentro de frases maiores.
+const PT_PHRASES: [string, string][] = [
+  ["bring parts and tools to the point of use, shorten the path", "traga peças e ferramentas ao ponto de uso, encurte o caminho"],
+  ["synchronize with the machine, use auto-start or give the operator other work during the wait", "sincronize com a máquina, use partida automática ou dê outro trabalho ao operador durante a espera"],
+  ["eliminate or simplify it: fixtures, poka-yoke, better part presentation", "elimine ou simplifique: dispositivos, poka-yoke, melhor apresentação das peças"],
+  ["reduce the machine time", "reduza o tempo de máquina"],
+  ["Machine time", "Tempo de máquina"],
+];
+
+function translatePt(text: string): string {
+  const core = text.trim();
+  if (!core || !/[A-Za-z]/.test(core)) return text;
+  const lead = text.slice(0, text.indexOf(core));
+  const tail = text.slice(lead.length + core.length);
+  if (Object.prototype.hasOwnProperty.call(PT_EXACT, core)) return lead + PT_EXACT[core] + tail;
+  for (const [re, rep] of PT_RULES) {
+    if (re.test(core)) return lead + core.replace(re, (...g) => rep.replace(/\$(\d)/g, (_, i) => translateInner(String(g[Number(i)] ?? "")))) + tail;
+  }
+  let out = core;
+  for (const [en, pt] of PT_PHRASES) if (out.includes(en)) out = out.split(en).join(pt);
+  return out === core ? text : lead + out + tail;
+}
 
 export function translate(text: string): string {
-  return toChangeover(translateBase(text));
+  return LANG === "pt" ? translatePt(text) : toChangeover(translateBase(text));
 }
 /** Nexteer vocabulary: always "changeover", never "setup". */
 function toChangeover(s: string): string {
@@ -570,7 +1002,8 @@ function translateBase(text: string): string {
 let depth = 0;
 function translateInner(s: string): string {
   const t = s.trim();
-  if (EXACT[t] != null) return EXACT[t];
+  const dict = LANG === "pt" ? PT_EXACT : EXACT;
+  if (Object.prototype.hasOwnProperty.call(dict, t)) return dict[t];
   if (depth > 2) return s;
   depth++;
   try {
@@ -583,9 +1016,12 @@ function translateInner(s: string): string {
 const ATTRS = ["aria-label", "placeholder", "title"];
 const done = new WeakMap<Node, string>();
 
+// data-no-translate: nunca traduz (nomes digitados pelo usuário). data-no-translate-en: não traduz em inglês
+// (texto que o app já escreve em inglês, mas que tem nomes do usuário no meio), mas traduz em português.
+const NO_TRANSLATE = LANG === "pt" ? "[data-no-translate]" : "[data-no-translate],[data-no-translate-en]";
 function skip(n: Node): boolean {
   const el = n.nodeType === 1 ? (n as Element) : n.parentElement;
-  return !!el?.closest("[data-no-translate],textarea,script,style,input");
+  return !!el?.closest(`${NO_TRANSLATE},textarea,script,style,input`);
 }
 function fixText(n: Text) {
   if (skip(n)) return;
@@ -596,7 +1032,7 @@ function fixText(n: Text) {
   if (t !== v) n.nodeValue = t;
 }
 function fixEl(el: Element) {
-  if (el.closest("[data-no-translate]")) return;
+  if (el.closest(NO_TRANSLATE)) return;
   for (const a of ATTRS) {
     const v = el.getAttribute(a);
     if (v) {
@@ -617,8 +1053,8 @@ function walk(root: Node) {
 }
 
 export function startTranslator() {
-  if (LANG !== "en" || typeof document === "undefined") return;
-  document.documentElement.lang = "en";
+  if (typeof document === "undefined") return;
+  document.documentElement.lang = LANG === "pt" ? "pt-BR" : "en";
   const run = () => walk(document.body);
   run();
   new MutationObserver((ms) => {
