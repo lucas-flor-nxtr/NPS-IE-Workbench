@@ -101,12 +101,50 @@ const and = (parts: Where[]): Where => {
   return { sql: real.map((p) => `(${p.sql})`).join(" AND "), bind: (r) => real.forEach((p) => p.bind(r)) };
 };
 
+// ---------- statement text ----------
+// SQL text is assembled only here, from identifiers in src/lib/data-schema.ts
+// (table and column names, never request data) and @parameter placeholders.
+// The query functions below receive finished text and bind every value.
+
+const AUDIT_INSERT = ["[CreatedByEmail]", "[CreatedByName]", "[ModifiedByEmail]", "[ModifiedByName]"];
+
+function knownTable(def: TableDef): string {
+  const hit = Object.values(TABLES).find((t) => t.table === def.table);
+  if (!hit) throw new Error("Unknown table.");
+  return `dbo.${q(hit.table)}`;
+}
+
+function knownColumns(def: TableDef, cols: string[]): string[] {
+  return cols.map((c) => {
+    if (!Object.prototype.hasOwnProperty.call(def.columns, c)) throw new Error("Unknown column.");
+    return q(c);
+  });
+}
+
+export const statementText = {
+  selectPage: (def: TableDef, where: string) => `SELECT TOP (@size) * FROM ${knownTable(def)} WHERE ${where} ORDER BY [ID]`,
+  selectById: (def: TableDef) => `SELECT * FROM ${knownTable(def)} WHERE [ID] = @id`,
+  insert: (def: TableDef, cols: string[]) =>
+    `INSERT INTO ${knownTable(def)} (${[...knownColumns(def, cols), ...AUDIT_INSERT].join(", ")}) OUTPUT INSERTED.* ` +
+    `VALUES (${[...cols.map((_, i) => `@v${i}`), "@byEmail", "@byName", "@byEmail", "@byName"].join(", ")})`,
+  update: (def: TableDef, cols: string[]) =>
+    `UPDATE ${knownTable(def)} SET ${[
+      ...knownColumns(def, cols).map((c, i) => `${c} = @v${i}`),
+      "[Modified] = SYSUTCDATETIME()",
+      "[ModifiedByEmail] = @byEmail",
+      "[ModifiedByName] = @byName",
+    ].join(", ")} OUTPUT INSERTED.* WHERE [ID] = @id`,
+  deleteById: (def: TableDef) => `DELETE FROM ${knownTable(def)} WHERE [ID] = @id`,
+  clear: (def: TableDef) => `DELETE FROM ${knownTable(def)}`,
+};
+
 export async function selectPage(def: TableDef, where: Where[], after: number, size: number) {
   const w = and([...where, { sql: "[ID] > @after", bind: (r) => r.input("after", sql.Int, after) }]);
   const r = (await pool()).request();
   w.bind(r);
   r.input("size", sql.Int, size + 1);
-  const res = await r.query(`SELECT TOP (@size) * FROM dbo.${q(def.table)} WHERE ${w.sql} ORDER BY [ID]`);
+  const stmt = statementText.selectPage(def, w.sql);
+  const res = await r.query(stmt);
   const rows = res.recordset as Record<string, unknown>[];
   return { rows: rows.slice(0, size), more: rows.length > size };
 }
@@ -114,7 +152,8 @@ export async function selectPage(def: TableDef, where: Where[], after: number, s
 export async function selectById(def: TableDef, id: number) {
   const r = (await pool()).request();
   r.input("id", sql.Int, id);
-  const res = await r.query(`SELECT * FROM dbo.${q(def.table)} WHERE [ID] = @id`);
+  const stmt = statementText.selectById(def);
+  const res = await r.query(stmt);
   return (res.recordset[0] as Record<string, unknown> | undefined) ?? null;
 }
 
@@ -132,9 +171,8 @@ export async function insertRow(def: TableDef, values: Record<string, unknown>, 
   bindValues(r, def, values);
   r.input("byEmail", sql.NVarChar(TEXT_MAX), by.email);
   r.input("byName", sql.NVarChar(TEXT_MAX), by.name);
-  const names = [...cols.map(q), "[CreatedByEmail]", "[CreatedByName]", "[ModifiedByEmail]", "[ModifiedByName]"];
-  const params = [...cols.map((_, i) => `@v${i}`), "@byEmail", "@byName", "@byEmail", "@byName"];
-  const res = await r.query(`INSERT INTO dbo.${q(def.table)} (${names.join(", ")}) OUTPUT INSERTED.* VALUES (${params.join(", ")})`);
+  const stmt = statementText.insert(def, cols);
+  const res = await r.query(stmt);
   return res.recordset[0] as Record<string, unknown>;
 }
 
@@ -145,20 +183,22 @@ export async function updateRow(def: TableDef, id: number, values: Record<string
   r.input("id", sql.Int, id);
   r.input("byEmail", sql.NVarChar(TEXT_MAX), by.email);
   r.input("byName", sql.NVarChar(TEXT_MAX), by.name);
-  const sets = [...cols.map((c, i) => `${q(c)} = @v${i}`), "[Modified] = SYSUTCDATETIME()", "[ModifiedByEmail] = @byEmail", "[ModifiedByName] = @byName"];
-  const res = await r.query(`UPDATE dbo.${q(def.table)} SET ${sets.join(", ")} OUTPUT INSERTED.* WHERE [ID] = @id`);
+  const stmt = statementText.update(def, cols);
+  const res = await r.query(stmt);
   return (res.recordset[0] as Record<string, unknown> | undefined) ?? null;
 }
 
 export async function deleteRow(def: TableDef, id: number): Promise<boolean> {
   const r = (await pool()).request();
   r.input("id", sql.Int, id);
-  const res = await r.query(`DELETE FROM dbo.${q(def.table)} WHERE [ID] = @id`);
+  const stmt = statementText.deleteById(def);
+  const res = await r.query(stmt);
   return (res.rowsAffected[0] ?? 0) > 0;
 }
 
 export async function clearTable(def: TableDef): Promise<void> {
-  await (await pool()).request().query(`DELETE FROM dbo.${q(def.table)}`);
+  const stmt = statementText.clear(def);
+  await (await pool()).request().query(stmt);
 }
 
 /** Plant of the study `key` (Dimensionamentos.Chave), or null when there is no such study. */
