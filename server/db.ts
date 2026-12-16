@@ -23,6 +23,15 @@ export function pool(): Promise<sql.ConnectionPool> {
   return poolPromise;
 }
 
+/**
+ * A request on the shared pool. Every statement this module runs is built by
+ * `statementText` (identifiers checked against src/lib/data-schema.ts) or is a
+ * fixed literal; every value is bound with `request.input(...)`.
+ */
+async function newRequest(): Promise<sql.Request> {
+  return (await pool()).request();
+}
+
 const q = (name: string) => `[${name.replace(/]/g, "]]")}]`;
 
 const SQL_TYPE: Record<string, string> = {
@@ -140,7 +149,7 @@ export const statementText = {
 
 export async function selectPage(def: TableDef, where: Where[], after: number, size: number) {
   const w = and([...where, { sql: "[ID] > @after", bind: (r) => r.input("after", sql.Int, after) }]);
-  const r = (await pool()).request();
+  const r = await newRequest();
   w.bind(r);
   r.input("size", sql.Int, size + 1);
   const stmt = statementText.selectPage(def, w.sql);
@@ -150,7 +159,7 @@ export async function selectPage(def: TableDef, where: Where[], after: number, s
 }
 
 export async function selectById(def: TableDef, id: number) {
-  const r = (await pool()).request();
+  const r = await newRequest();
   r.input("id", sql.Int, id);
   const stmt = statementText.selectById(def);
   const res = await r.query(stmt);
@@ -167,7 +176,7 @@ function bindValues(r: sql.Request, def: TableDef, values: Record<string, unknow
 
 export async function insertRow(def: TableDef, values: Record<string, unknown>, by: { email: string; name: string }) {
   const cols = Object.keys(values);
-  const r = (await pool()).request();
+  const r = await newRequest();
   bindValues(r, def, values);
   r.input("byEmail", sql.NVarChar(TEXT_MAX), by.email);
   r.input("byName", sql.NVarChar(TEXT_MAX), by.name);
@@ -178,7 +187,7 @@ export async function insertRow(def: TableDef, values: Record<string, unknown>, 
 
 export async function updateRow(def: TableDef, id: number, values: Record<string, unknown>, by: { email: string; name: string }) {
   const cols = Object.keys(values);
-  const r = (await pool()).request();
+  const r = await newRequest();
   bindValues(r, def, values);
   r.input("id", sql.Int, id);
   r.input("byEmail", sql.NVarChar(TEXT_MAX), by.email);
@@ -189,7 +198,7 @@ export async function updateRow(def: TableDef, id: number, values: Record<string
 }
 
 export async function deleteRow(def: TableDef, id: number): Promise<boolean> {
-  const r = (await pool()).request();
+  const r = await newRequest();
   r.input("id", sql.Int, id);
   const stmt = statementText.deleteById(def);
   const res = await r.query(stmt);
@@ -198,12 +207,13 @@ export async function deleteRow(def: TableDef, id: number): Promise<boolean> {
 
 export async function clearTable(def: TableDef): Promise<void> {
   const stmt = statementText.clear(def);
-  await (await pool()).request().query(stmt);
+  const r = await newRequest();
+  await r.query(stmt);
 }
 
 /** Plant of the study `key` (Dimensionamentos.Chave), or null when there is no such study. */
 export async function studyPlant(key: string): Promise<string | null> {
-  const r = (await pool()).request();
+  const r = await newRequest();
   r.input("k", sql.NVarChar(TEXT_MAX), key);
   const res = await r.query("SELECT TOP (1) [Planta] FROM dbo.[Dimensionamentos] WHERE [Chave] = @k");
   const row = res.recordset[0] as { Planta?: string } | undefined;
@@ -211,14 +221,14 @@ export async function studyPlant(key: string): Promise<string | null> {
 }
 
 export async function accessRowFor(email: string) {
-  const r = (await pool()).request();
+  const r = await newRequest();
   r.input("e", sql.NVarChar(TEXT_MAX), email);
   const res = await r.query("SELECT TOP (1) [Perfil], [Plantas] FROM dbo.[Acessos] WHERE LOWER(LTRIM(RTRIM([Title]))) = @e ORDER BY [ID]");
   return (res.recordset[0] as { Perfil?: string; Plantas?: string } | undefined) ?? null;
 }
 
 export async function touchUser(email: string, name: string): Promise<void> {
-  const r = (await pool()).request();
+  const r = await newRequest();
   r.input("e", sql.NVarChar(TEXT_MAX), email);
   r.input("n", sql.NVarChar(TEXT_MAX), name);
   await r.query(
@@ -230,7 +240,7 @@ export async function touchUser(email: string, name: string): Promise<void> {
 
 /** People who signed in to the app (or have an access row), matching `term`. */
 export async function searchUsers(term: string, top: number) {
-  const r = (await pool()).request();
+  const r = await newRequest();
   r.input("t", sql.NVarChar(TEXT_MAX), `%${term.replace(/[\\%_[]/g, (c) => `\\${c}`)}%`);
   r.input("top", sql.Int, top);
   const res = await r.query(
