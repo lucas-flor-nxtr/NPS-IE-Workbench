@@ -30,8 +30,22 @@ import {
 } from "@/lib/access";
 import { activeCodes, allCodes, groupByDivision, plantLabel, useCatalog } from "@/lib/plants";
 
-type Draft = { id?: number; email: string; name: string; role: Role; plants: string[] };
+// `manual`: typed by email (not found in the search), so the name is editable.
+type Draft = { id?: number; email: string; name: string; role: Role; plants: string[]; manual?: boolean };
 const roleLabel = (r: Role) => ROLES.find((x) => x.id === r)?.label ?? r;
+
+// The search only finds people already known to the app (access list or who
+// signed in before): the app has no permission to search the whole directory.
+// Anyone else is added by their Nexteer email; sign-in still requires the
+// person's account in the Nexteer tenant.
+const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+const nameFromEmail = (email: string) =>
+  email
+    .split("@")[0]
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
 
 export function AcessosPage() {
   const me = useMe();
@@ -55,19 +69,20 @@ export function AcessosPage() {
   };
   const save = async () => {
     if (!draft) return;
-    if (!draft.email.includes("@")) return void toast.error("Choose a person.");
+    if (!EMAIL_RE.test(draft.email)) return void toast.error("Choose a person.");
+    if (!draft.name.trim()) return void toast.error("Enter the person's name.");
     if (draft.role !== "admin" && !draft.plants.length) return void toast.error("Choose at least one plant.");
     if (isOwnerEmail(draft.email)) return void toast.error("This person is the app owner. Their access cannot be changed.");
     if (!draft.id && rows.data?.some((r) => r.email === draft.email.toLowerCase()))
       return void toast.error("This person already has access. Edit the existing row.");
     setBusy(true);
     try {
-      await saveAccess({ ...draft, plants: draft.role === "admin" ? allCodes() : draft.plants });
+      await saveAccess({ ...draft, name: draft.name.trim(), plants: draft.role === "admin" ? allCodes() : draft.plants });
       toast.success("Access saved.");
       setDraft(null);
       refresh();
     } catch {
-      toast.error("Could not save in SharePoint. Try again.");
+      toast.error("Could not save. Try again.");
     } finally {
       setBusy(false);
     }
@@ -80,7 +95,7 @@ export function AcessosPage() {
       toast.success("Access removed.");
       refresh();
     } catch {
-      toast.error("Could not remove in SharePoint. Try again.");
+      toast.error("Could not remove. Try again.");
     }
   };
 
@@ -196,7 +211,7 @@ export function AcessosPage() {
                   <label className="text-sm" htmlFor="busca-pessoa">
                     Search by name or email
                   </label>
-                  <Input id="busca-pessoa" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="e.g. Maria Silva" />
+                  <Input id="busca-pessoa" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="e.g. Maria Silva or maria.silva@nexteer.com" />
                   {draft.email && (
                     <p className="text-sm" data-no-translate>
                       Selected: <strong>{draft.name}</strong> ({draft.email})
@@ -208,7 +223,7 @@ export function AcessosPage() {
                         <button
                           type="button"
                           className="w-full rounded-md px-2 py-1 text-left text-sm hover:bg-accent"
-                          onClick={() => setDraft({ ...draft, email: p.email, name: p.name })}
+                          onClick={() => setDraft({ ...draft, email: p.email, name: p.name, manual: false })}
                         >
                           {p.name} <span className="text-muted-foreground">· {p.email}{p.job ? ` · ${p.job}` : ""}</span>
                         </button>
@@ -216,6 +231,30 @@ export function AcessosPage() {
                     ))}
                   </ul>
                   {people.isFetching && <p className="text-xs text-muted-foreground">Searching…</p>}
+                  {(() => {
+                    const typed = term.trim().toLowerCase();
+                    if (EMAIL_RE.test(typed) && typed !== draft.email && !(people.data ?? []).some((p) => p.email.toLowerCase() === typed))
+                      return (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setDraft({ ...draft, email: typed, name: nameFromEmail(typed), manual: true })}
+                        >
+                          <Plus className="size-4" aria-hidden="true" />
+                          <span>{`Add ${typed}`}</span>
+                        </Button>
+                      );
+                    if (typed.length >= 2 && !EMAIL_RE.test(typed) && !people.isFetching && !(people.data ?? []).length)
+                      return <p className="text-xs text-muted-foreground">Not found? Type the person's full Nexteer email to add them.</p>;
+                    return null;
+                  })()}
+                  {draft.manual && (
+                    <label className="flex flex-col gap-1.5 text-sm">
+                      Name
+                      <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                    </label>
+                  )}
                 </div>
               )}
               <label className="flex flex-col gap-1.5 text-sm">
