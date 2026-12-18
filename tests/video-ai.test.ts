@@ -16,7 +16,7 @@ const rejects = async (fn: () => Promise<unknown> | unknown, cls: new (...a: nev
 const PX = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
 const frames = [0, 2, 4, 6].map((t) => ({ t, dataUrl: PX }));
 const body = { frames, duration: 8, language: "pt", hint: "  um operador  ", stations: ["SD77A", " ", "SD77B", 5] };
-const cfg = { endpoint: "https://ia.example.invalid", key: "k-teste", deployment: "visao", apiVersion: "2024-10-21" };
+const cfg = { endpoint: "https://ia.example.invalid", key: "k-teste", model: "", deployment: "visao", apiVersion: "2024-10-21" };
 const ANSWER = JSON.stringify({
   elements: [
     { name: "Andar até a SD77A", activityType: "walk", valueCategory: "nva", machine: "", from: 3, to: 6 },
@@ -81,6 +81,18 @@ async function main() {
   check(seen !== null && (seen as { headers: Record<string, string> }).headers["api-key"] === "k-teste", "chave só no cabeçalho");
   check(seen !== null && !(seen as { body: string }).body.includes("k-teste"), "chave fora do corpo");
   await rejects(() => analyzeVideo(body, { ...cfg, key: "" }, good as never), NotConfigured, "sem configuração");
+
+  // modo AI Gateway da empresa (formato OpenAI)
+  const gw = { ...cfg, endpoint: "https://gateway.example.invalid/v1", model: "gpt-5.4-mini", deployment: "" };
+  const resGw = await analyzeVideo(body, gw, good as never);
+  check(resGw.elements.length === 3, "gateway devolve elementos");
+  const sg = seen as unknown as { url: string; headers: Record<string, string>; body: string };
+  const sentGw = JSON.parse(sg.body) as Record<string, unknown>;
+  check(sg.url === "https://gateway.example.invalid/v1/chat/completions", "URL do gateway", sg.url);
+  check(sg.headers.Authorization === "Bearer k-teste" && !("api-key" in sg.headers), "gateway usa Bearer");
+  check(sentGw.model === "gpt-5.4-mini" && sentGw.max_completion_tokens === 16000, "modelo e limite de tokens no corpo");
+  check(!("temperature" in sentGw) && !("max_tokens" in sentGw), "sem parâmetros que o GPT-5 recusa");
+  check(!sg.body.includes("k-teste"), "chave fora do corpo (gateway)");
   await rejects(() => analyzeVideo({ frames: [] }, cfg, good as never), VideoRequestError, "pedido inválido");
   await rejects(() => analyzeVideo(body, cfg, (async () => ({ ok: false, status: 500, text: async () => "boom" })) as never), UpstreamError, "provedor com erro");
   await rejects(() => analyzeVideo(body, cfg, (async () => { throw new Error("rede"); }) as never), UpstreamError, "provedor fora do ar");

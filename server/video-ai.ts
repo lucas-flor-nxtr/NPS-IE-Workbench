@@ -23,7 +23,25 @@ export class TooManyRequests extends Error {
 type VideoAiConfig = typeof config.videoAi;
 type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
-export const videoAiConfigured = (c: VideoAiConfig = config.videoAi) => Boolean(c.endpoint && c.key && c.deployment);
+export const videoAiConfigured = (c: VideoAiConfig = config.videoAi) => Boolean(c.endpoint && c.key && (c.model || c.deployment));
+
+/** URL, headers and body for the configured provider (gateway in OpenAI format, or Azure OpenAI). */
+function providerRequest(cfg: VideoAiConfig, messages: unknown): { url: string; headers: Record<string, string>; body: Record<string, unknown> } {
+  if (cfg.model) {
+    // OpenAI-compatible gateway. GPT-5-class models reject `temperature` and
+    // `max_tokens`, and spend part of `max_completion_tokens` on reasoning.
+    return {
+      url: `${cfg.endpoint}/chat/completions`,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
+      body: { model: cfg.model, messages, max_completion_tokens: 16000, response_format: { type: "json_object" } },
+    };
+  }
+  return {
+    url: `${cfg.endpoint}/openai/deployments/${encodeURIComponent(cfg.deployment)}/chat/completions?api-version=${encodeURIComponent(cfg.apiVersion)}`,
+    headers: { "Content-Type": "application/json", "api-key": cfg.key },
+    body: { messages, temperature: 0.1, max_tokens: 3000, response_format: { type: "json_object" } },
+  };
+}
 
 // Limite simples por pessoa (memória do processo): protege o custo do serviço.
 const RATE_WINDOW_MS = 60 * 60_000;
@@ -43,15 +61,15 @@ export async function analyzeVideo(
 ): Promise<{ elements: VideoElement[] }> {
   if (!videoAiConfigured(cfg)) throw new NotConfigured("Video analysis is not set up on the server.");
   const req = validateVideoRequest(body);
-  const url = `${cfg.endpoint}/openai/deployments/${encodeURIComponent(cfg.deployment)}/chat/completions?api-version=${encodeURIComponent(cfg.apiVersion)}`;
+  const call = providerRequest(cfg, buildVideoMessages(req));
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 150_000);
+  const timer = setTimeout(() => ctl.abort(), 180_000);
   let text: string;
   try {
-    const res = await fetchFn(url, {
+    const res = await fetchFn(call.url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "api-key": cfg.key },
-      body: JSON.stringify({ messages: buildVideoMessages(req), temperature: 0.1, max_tokens: 3000, response_format: { type: "json_object" } }),
+      headers: call.headers,
+      body: JSON.stringify(call.body),
       signal: ctl.signal,
     });
     text = await res.text();

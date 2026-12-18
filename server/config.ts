@@ -18,10 +18,15 @@ export const config = {
     tenantId: env("AZURE_AD_TENANT_ID", "21942f3d-edf7-4805-9a5b-e03d208249c5"),
   },
   // Análise de vídeo do Yamazumi (opcional). Sem endpoint e chave o recurso fica
-  // desligado e o app avisa o usuário. Modelo de visão no Azure OpenAI da empresa.
+  // desligado e o app avisa o usuário. Dois modos:
+  //   - AI Gateway da empresa (formato OpenAI): VIDEO_AI_ENDPOINT = base_url do
+  //     gateway (o mesmo do exemplo do SDK Python) e VIDEO_AI_MODEL = nome do modelo.
+  //   - Azure OpenAI direto: VIDEO_AI_ENDPOINT = https://<recurso>.openai.azure.com
+  //     e VIDEO_AI_DEPLOYMENT = nome da implantação.
   videoAi: {
     endpoint: env("VIDEO_AI_ENDPOINT").replace(/\/+$/, ""),
     key: env("VIDEO_AI_KEY"),
+    model: env("VIDEO_AI_MODEL"),
     deployment: env("VIDEO_AI_DEPLOYMENT"),
     apiVersion: env("VIDEO_AI_API_VERSION", "2024-10-21"),
   },
