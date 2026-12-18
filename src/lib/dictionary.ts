@@ -141,12 +141,12 @@ async function all<T>(fn: (o: { filter?: string; maxPageSize: number; skipToken?
   return out;
 }
 type Row = Record<string, unknown> & { ID?: number };
-interface PlantRefs {
+export interface PlantRefs {
   studies: Row[];
   models: Row[];
   machines: Row[];
 }
-async function plantRefs(plant: string): Promise<PlantRefs> {
+export async function plantRefs(plant: string): Promise<PlantRefs> {
   const studies = await all<Row>((o) => Dimensionamentos_048bfbService.getAll(o) as never, `Planta eq '${esc(plant)}'`);
   const keys = new Set(studies.map((s) => String(s.Chave ?? "")));
   const inPlant = (r: Row) => keys.has(String(r.ChaveDimensionamento ?? ""));

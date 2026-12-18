@@ -14,6 +14,7 @@ import {
 } from "./authz";
 import { authenticate, type Caller } from "./auth";
 import * as db from "./db";
+import { analyzeVideo, checkRate, videoAiConfigured } from "./video-ai";
 import { BadRequest, pageSize, parseCursor, parseFilter, toColumnValues, toRecord, type StoredRow } from "./rows";
 
 class Forbidden extends Error {
@@ -26,6 +27,7 @@ class NotFound extends Error {
 const JSON_LIMIT = 1 * 1024 * 1024;
 const IMPORT_LIMIT = 20 * 1024 * 1024;
 const IMPORT_MAX_ROWS = 20_000;
+const VIDEO_LIMIT = 16 * 1024 * 1024;
 
 function send(res: ServerResponse, status: number, body?: unknown) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -189,6 +191,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
       return send(res, 200, { value });
     }
 
+    // GET /api/yamazumi/video-status → { configured }  ·  POST /api/yamazumi/video-analyze
+    if (parts[0] === "yamazumi" && parts[1] === "video-status" && parts.length === 2 && method === "GET") {
+      return send(res, 200, { configured: videoAiConfigured() });
+    }
+    if (parts[0] === "yamazumi" && parts[1] === "video-analyze" && parts.length === 2 && method === "POST") {
+      if (!videoAiConfigured()) return send(res, 501, { error: { message: "Video analysis is not set up on the server." } });
+      // O serviço de IA tem custo: só administradores e quem edita alguma planta (editor ou responsável).
+      if (!(isAdmin(p) || (p.role !== null && p.role !== "visualizador" && p.plants.length > 0))) throw new Forbidden("Video analysis is for people who can edit a plant.");
+      checkRate(caller.email);
+      return send(res, 200, await analyzeVideo(await readJson(req, VIDEO_LIMIT)));
+    }
+
     // POST /api/admin/import/:table
     if (parts[0] === "admin" && parts[1] === "import" && parts.length === 3 && method === "POST") {
       const def = tableOf(parts[2]);
@@ -225,7 +239,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, url: 
     throw new NotFound("Not found.");
   } catch (e) {
     const status = (e as { status?: number }).status;
-    if (status === 400 || status === 401 || status === 403 || status === 404) {
+    if (status === 400 || status === 401 || status === 403 || status === 404 || status === 429 || status === 501 || status === 502) {
       return send(res, status, { error: { message: (e as Error).message } });
     }
     console.error("[api] request failed:", req.method, url.pathname, e);

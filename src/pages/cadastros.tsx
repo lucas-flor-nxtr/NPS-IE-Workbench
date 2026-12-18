@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Combine, MapPin, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
+import { Combine, Download, MapPin, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,7 @@ import {
   type DictItem,
   type DictKind,
 } from "@/lib/dictionary";
+import { importFromStudies } from "@/lib/dictionary-sync";
 import { INDEX_QUERY_PREFIX, SCENARIO_QUERY_PREFIX } from "@/lib/scenario-store";
 
 type Draft = { id?: number; kind: DictKind; name: string; parent: string; oee: string; changeover: string; original?: string };
@@ -136,6 +137,19 @@ export function CadastrosPage() {
     }
   };
 
+  const pullFromStudies = async () => {
+    setBusy(true);
+    try {
+      const n = await importFromStudies(plant, by);
+      toast.success(n ? `${n} item(s) added from the saved studies.` : "Nothing new: Master data already has everything the studies use.");
+      refresh();
+    } catch {
+      toast.error("Could not read or save in SharePoint. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const blank = (): Draft => ({ kind, name: "", parent: "", oee: "85", changeover: "0" });
   const cols = kind === "maquina" ? 7 : parentKind ? 5 : 4;
 
@@ -155,6 +169,11 @@ export function CadastrosPage() {
               <Link to="/cadastros/plantas">
                 <MapPin aria-hidden="true" /> Divisions and plants
               </Link>
+            </Button>
+          )}
+          {add && (
+            <Button variant="outline" disabled={busy} onClick={() => void pullFromStudies()} title="Add to Master data the lines, cells, models and machines that saved studies and scenarios already use">
+              <Download aria-hidden="true" /> Import from studies
             </Button>
           )}
           {add && (

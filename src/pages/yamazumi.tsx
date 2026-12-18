@@ -14,6 +14,7 @@ import { canEdit, isAdmin, plantLabel, useMe } from "@/lib/access";
 import { useConfirm } from "@/hooks/use-confirm";
 import { generateDemo, isDemo, removeDemo } from "@/lib/yamazumi-demo";
 import { dictKey } from "@/lib/dictionary";
+import { NamePicker } from "@/components/name-picker";
 import { canAddToDictionary, ensureInDictionary, sameName, useDictionary, useRefreshDictionary } from "@/lib/dictionary";
 import { emptyData, uid } from "@/lib/yamazumi-domain";
 import { newYKey, saveYScenario, useYScenarios, yListKey, type YScenario } from "@/lib/yamazumi-store";
@@ -217,12 +218,8 @@ function NewScenario({ plant, onClose }: { plant: string; onClose: () => void })
           <div className="grid grid-cols-[1fr_8rem] gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="y-celula">Cell</Label>
-              <Input id="y-celula" value={cell} maxLength={120} list="y-celulas" autoComplete="off" onChange={(e) => setCell(e.target.value)} />
-              <datalist id="y-celulas">
-                {cells.map((c) => (
-                  <option key={c.id} value={c.name} />
-                ))}
-              </datalist>
+              <NamePicker id="y-celula" value={cell} options={cells.map((c) => c.name)} otherLabel="Other (type a new cell)…" placeholder="Type the cell name" onChange={setCell} />
+              {cells.length === 0 && <p className="text-xs text-muted-foreground">No cells in Master data yet. Type a new one, or use Import from studies in Master data.</p>}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="y-ops">Operators</Label>

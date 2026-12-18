@@ -96,6 +96,7 @@ Variáveis de ambiente do contêiner:
 | `SQL_DATABASE` | não | `nps-ie-workbench-0e4c29` |
 | `AZURE_AD_CLIENT_ID` / `AZURE_AD_TENANT_ID` | não | ids do App Registration do Catalyst |
 | `PORT` | não | `8080` |
+| `VIDEO_AI_ENDPOINT`, `VIDEO_AI_KEY` (**segredo**), `VIDEO_AI_DEPLOYMENT`, `VIDEO_AI_API_VERSION` | não | Análise de vídeo do Yamazumi (Azure OpenAI). Sem elas, a função fica desligada. Veja [docs/ALTERACOES-WCT.md](docs/ALTERACOES-WCT.md). |
 
 O build da imagem roda os testes antes do `vite build`. Para outro App Registration, passe `--build-arg VITE_AZURE_AD_CLIENT_ID=… --build-arg VITE_AZURE_AD_TENANT_ID=…`.
 

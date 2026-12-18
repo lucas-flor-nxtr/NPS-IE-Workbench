@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Eye, Lightbulb, Lock, RotateCcw, Wand2, Layers3, Plus, Redo2, Save, Trash2, Undo2, UserMinus, UserPlus } from "lucide-react";
+import { ArrowLeft, Cog, Download, Upload, Eye, Lightbulb, Lock, RotateCcw, Wand2, Layers3, Plus, Redo2, Save, Trash2, Undo2, UserMinus, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,12 +9,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { WctPanel, type WctEdit } from "@/pages/yamazumi-wct";
+import { VideoStudy, type CapturedItem } from "@/pages/yamazumi-video";
+import { CSV_TEMPLATE, IMPORT_ERROR_TEXT, importElements } from "@/lib/yamazumi-import";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ConnectorErrorState, LoadingState } from "@/components/states";
 import { useConfirm } from "@/hooks/use-confirm";
 import { canApprove, canEdit, plantLabel, useMe } from "@/lib/access";
-import { canAddToDictionary, ensureInDictionary, useDictionary, useRefreshDictionary } from "@/lib/dictionary";
+import { canAddToDictionary, ensureInDictionary, sameName, useDictionary, useRefreshDictionary } from "@/lib/dictionary";
+import { splitCells } from "@/lib/cells";
+import { isDemo } from "@/lib/yamazumi-demo";
+import { useSeenNames } from "@/lib/seen-names";
+import { NamePicker } from "@/components/name-picker";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useAppShortcut, useShortcutScope } from "@/components/shortcut-provider";
@@ -67,6 +75,7 @@ function Editor({ initial }: { initial: YScenario }) {
   const [future, setFuture] = useState<YamazumiData[]>([]);
   const [group, setGroup] = useState(false);
   const [viewIdx, setViewIdx] = useState(0);
+  const [tab, setTab] = useState("yamazumi");
   const [selected, setSelected] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overOp, setOverOp] = useState<string | null>(null);
@@ -84,6 +93,33 @@ function Editor({ initial }: { initial: YScenario }) {
   const view = result.views[Math.min(viewIdx, Math.max(0, result.views.length - 1))];
   const a = view?.analysis;
   const models = (dict.data ?? []).filter((i) => i.kind === "modelo" && i.active);
+  const allMachines = (dict.data ?? []).filter((i) => i.kind === "maquina");
+  const machines = allMachines.filter((i) => i.active);
+  // Máquinas/estações usadas nos elementos que ainda não estão no cadastro (Master data).
+  const newMachines: string[] = [];
+  for (const e of s.data.elements) {
+    const n = (e.machine ?? "").trim();
+    // Nomes de demonstração (DEMO…) nunca vão para os Cadastros.
+    if (n && !isDemo(n) && !allMachines.some((m) => sameName(m.name, n)) && !newMachines.some((x) => sameName(x, n))) newMachines.push(n);
+  }
+  const machineParent = splitCells(s.cell)[0] ?? "";
+  // Lista de escolha: só as máquinas da(s) célula(s) do cenário (Cadastros) e, depois, nomes novos usados neste cenário.
+  const scenarioCells = splitCells(s.cell);
+  const catalogNames = machines.filter((m) => !scenarioCells.length || scenarioCells.some((c) => sameName(m.parent, c))).map((m) => m.name);
+  const usedNames = [...new Set(s.data.elements.map((e) => (e.machine ?? "").trim()).filter(Boolean))];
+  const seenNames = useSeenNames(usedNames);
+  // Nomes usados neste cenário (ou que já foram usados nesta tela) e que não estão na célula ficam na lista.
+  const machineOptions = [...catalogNames];
+  for (const n of [...usedNames, ...seenNames]) if (!machineOptions.some((c) => sameName(c, n))) machineOptions.push(n);
+  const registerMachines = async () => {
+    try {
+      const n = await ensureInDictionary(s.plant, newMachines.map((name) => ({ kind: "maquina" as const, name, parent: machineParent })), by);
+      await refreshDict(s.plant);
+      toast.success(`${n} machine(s) / station(s) added to Master data.`);
+    } catch {
+      toast.error("Could not save in SharePoint. Try again.");
+    }
+  };
 
   const setData = (f: (d: YamazumiData) => YamazumiData) => {
     setPast((p) => [...p.slice(-49), s.data]);
@@ -144,7 +180,11 @@ function Editor({ initial }: { initial: YScenario }) {
       if (canAddToDictionary(me.data, s.plant)) {
         const n = await ensureInDictionary(
           s.plant,
-          [{ kind: "celula", name: s.cell }, ...s.data.models.map((m) => ({ kind: "modelo" as const, name: m.model }))],
+          [
+            ...(isDemo(s.cell) ? [] : [{ kind: "celula" as const, name: s.cell }]),
+            ...s.data.models.filter((m) => !isDemo(m.model)).map((m) => ({ kind: "modelo" as const, name: m.model })),
+            ...newMachines.map((name) => ({ kind: "maquina" as const, name, parent: machineParent })),
+          ],
           by,
         );
         if (n) toast.info(`${n} new item(s) added to Master data.`);
@@ -187,7 +227,101 @@ function Editor({ initial }: { initial: YScenario }) {
     moveTo(id, operatorId, beforeId);
   };
 
+  // Edição rápida pela aba WCT (grava no cenário; vale só se editável, exceto trocar de operador, que simula).
+  const wctEdit: WctEdit = {
+    editable,
+    machineOptions,
+    timeModel: s.data.modelMode === "WEIGHTED_MIX" ? null : (view?.key ?? null),
+    patch: (id, p) =>
+      setData((d) => {
+        const el = d.elements.find((x) => x.id === id);
+        if (!el) return d;
+        if (p.name !== undefined) el.name = p.name;
+        if (p.activityType) el.activityType = p.activityType;
+        if (p.valueCategory) el.valueCategory = p.valueCategory;
+        if (p.machine !== undefined) {
+          if (p.machine.trim()) el.machine = p.machine;
+          else delete el.machine;
+        }
+        if (p.seconds !== undefined && view && s.data.modelMode !== "WEIGHTED_MIX") {
+          if (p.seconds == null) delete el.times[view.key];
+          else el.times[view.key] = p.seconds;
+        }
+        return d;
+      }),
+    moveToOperator: (id, operatorId) => moveTo(id, operatorId, null),
+    reorder: (id, dir) =>
+      setData((d) => {
+        const el = d.elements.find((x) => x.id === id);
+        if (!el) return d;
+        const same = d.elements.filter((x) => x.operatorId === el.operatorId);
+        const other = same[same.indexOf(el) + dir];
+        if (!other) return d;
+        const i = d.elements.indexOf(el);
+        const j = d.elements.indexOf(other);
+        d.elements[i] = other;
+        d.elements[j] = el;
+        return d;
+      }),
+    remove: (id) => setData((d) => ((d.elements = d.elements.filter((x) => x.id !== id)), d)),
+  };
+  // Importar elementos de um CSV (entram no fim; nada é gravado até clicar em Salvar).
+  const fileRef = useRef<HTMLInputElement>(null);
+  const importCsv = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const r = importElements(await file.text(), s.data);
+    if (r.error) return void toast.error(IMPORT_ERROR_TEXT[r.error]);
+    setData((d) => {
+      d.operators.push(...r.operators);
+      d.elements.push(...r.elements);
+      return d;
+    });
+    toast.success(`${r.elements.length} element(s) imported. Review them and click Save.`);
+  };
+  const downloadTemplate = () => {
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + CSV_TEMPLATE], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "yamazumi-elements-template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const modelNames = s.data.models.map((m) => m.model).filter(Boolean);
+  // Tempo do operador e tempo de máquina são linhas separadas: o operador carrega e aciona (Manual) e a
+  // máquina roda sozinha (Machine, logo depois, mesma máquina/estação). Cria a linha de máquina e leva o foco ao tempo.
+  const addMachineTime = (index: number) => {
+    const src = s.data.elements[index];
+    if (!src) return;
+    const id = uid();
+    setData((d) => {
+      d.elements.splice(index + 1, 0, {
+        id,
+        operatorId: src.operatorId,
+        name: src.machine ? `${src.machine} automatic cycle` : "Machine automatic cycle",
+        valueCategory: "VA",
+        activityType: "MACHINE",
+        ...(src.machine ? { machine: src.machine } : {}),
+        times: {},
+      });
+      return d;
+    });
+    setSelected(id);
+    setTimeout(() => document.querySelector<HTMLInputElement>(`#el-${id} input[aria-label^="Time for"]`)?.focus(), 80);
+  };
+  // Elementos marcados no estudo com vídeo entram no fim do operador escolhido (nada é gravado até clicar em Salvar).
+  const addFromVideo = (operatorId: string, model: string, list: CapturedItem[]) => {
+    setData((d) => {
+      for (const it of list)
+        d.elements.push({ id: uid(), operatorId, name: it.name, valueCategory: it.valueCategory, activityType: it.activityType, ...(it.machine ? { machine: it.machine } : {}), times: it.seconds > 0 ? { [model]: it.seconds } : {} });
+      return d;
+    });
+    toast.success(`${list.length} element(s) added from the video. Review them and click Save.`);
+    const pending = list.filter((it) => it.activityType === "MACHINE" && !(it.seconds > 0)).length;
+    if (pending) toast.info(`${pending} machine row(s) still need the automatic run time: fill it in on the Yamazumi tab.`);
+    setTab("wct");
+  };
   const kpi = (label: string, value: string, hint?: string, tone?: string) => (
     <div className="rounded-xl border bg-card p-3 shadow-sm">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
@@ -264,6 +398,20 @@ function Editor({ initial }: { initial: YScenario }) {
         </div>
       )}
 
+      {editable && newMachines.length > 0 && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900">
+          <p>
+            <span className="font-medium">Not in Master data yet:</span> <span data-no-translate>{newMachines.join(", ")}</span>.{" "}
+            <span className="text-sky-800">They are added to Master data when you save, or add them now so they show in the machine lists.</span>
+          </p>
+          {canAddToDictionary(me.data, s.plant) && (
+            <Button size="sm" variant="outline" onClick={() => void registerMachines()}>
+              <Plus aria-hidden="true" /> Add to Master data
+            </Button>
+          )}
+        </div>
+      )}
+
       {result.problem ? (
         <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           {PROBLEM_TEXT[result.problem]}
@@ -284,6 +432,19 @@ function Editor({ initial }: { initial: YScenario }) {
         )}
       </div>
 
+      <Tabs value={tab} onValueChange={setTab} className="gap-5">
+      <TabsList>
+        <TabsTrigger value="yamazumi">Yamazumi</TabsTrigger>
+        <TabsTrigger value="wct">WCT</TabsTrigger>
+        <TabsTrigger value="video">Video</TabsTrigger>
+      </TabsList>
+      <TabsContent value="video">
+        <VideoStudy editable={editable} operators={s.data.operators} models={modelNames} stations={catalogNames} options={machineOptions} registered={allMachines.map((m) => m.name)} onAdd={addFromVideo} />
+      </TabsContent>
+      <TabsContent value="wct">
+        <WctPanel edit={wctEdit} title={s.name} cell={s.cell} views={result.views} operators={s.data.operators} targetCt={s.targetCt} viewIdx={viewIdx} setViewIdx={setViewIdx} />
+      </TabsContent>
+      <TabsContent value="yamazumi" className="flex flex-col gap-5">
       <section className="rounded-xl border bg-card p-4 shadow-sm" aria-label="Yamazumi chart" tabIndex={-1} {...chartScope.bindings}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -556,12 +717,22 @@ function Editor({ initial }: { initial: YScenario }) {
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="font-semibold">Work elements</h2>
             {editable && (
+              <div className="flex items-center gap-2">
+                <input ref={fileRef} type="file" accept=".csv,.txt,text/csv" className="sr-only" tabIndex={-1} aria-label="CSV file with work elements" onChange={(e) => void importCsv(e)} />
+                <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} title="Columns: Operator, Element, Type, Category, Machine / Station, Time (or one column per model)">
+                  <Upload aria-hidden="true" /> Import elements (CSV)
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={downloadTemplate}>
+                  <Download aria-hidden="true" /> CSV template
+                </Button>
               <Button
                 size="sm"
                 onClick={() =>
                   setData((d) => {
                     const id = uid();
-                    d.elements.push({ id, operatorId: d.operators.at(-1)!.id, name: "", valueCategory: "VA", activityType: "MANUAL", times: {} });
+                    const opId = d.operators.at(-1)!.id;
+                    const prevMachine = d.elements.filter((x) => x.operatorId === opId).at(-1)?.machine;
+                    d.elements.push({ id, operatorId: opId, name: "", valueCategory: "VA", activityType: "MANUAL", ...(prevMachine ? { machine: prevMachine } : {}), times: {} });
                     setSelected(id);
                     return d;
                   })
@@ -569,6 +740,7 @@ function Editor({ initial }: { initial: YScenario }) {
               >
                 <Plus aria-hidden="true" /> Add element
               </Button>
+              </div>
             )}
           </div>
           <div className="overflow-x-auto">
@@ -579,6 +751,7 @@ function Editor({ initial }: { initial: YScenario }) {
                   <TableHead scope="col">Element</TableHead>
                   <TableHead scope="col">Category</TableHead>
                   <TableHead scope="col">Activity</TableHead>
+                  <TableHead scope="col">Machine / Station</TableHead>
                   {modelNames.map((m) => (
                     <TableHead key={m} scope="col" className="text-right" data-no-translate>
                       {`${m} (s)`}
@@ -594,13 +767,13 @@ function Editor({ initial }: { initial: YScenario }) {
               <TableBody>
                 {s.data.elements.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5 + modelNames.length} className="py-6 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={6 + modelNames.length} className="py-6 text-center text-sm text-muted-foreground">
                       No work elements yet.
                     </TableCell>
                   </TableRow>
                 )}
                 {s.data.elements.map((el, i) => (
-                  <TableRow key={el.id} id={`el-${el.id}`} className={cn(selected === el.id && "bg-accent/60")} onClick={() => setSelected(el.id)}>
+                  <TableRow key={el.id} id={`el-${el.id}`} className={cn(el.activityType === "MACHINE" && "bg-emerald-50/60", selected === el.id && "bg-accent/60")} onClick={() => setSelected(el.id)}>
                     <TableCell>
                       <NativeSelect
                         aria-label="Move to operator"
@@ -636,6 +809,22 @@ function Editor({ initial }: { initial: YScenario }) {
                         ))}
                       </NativeSelect>
                     </TableCell>
+                    <TableCell>
+                      <NamePicker
+                        aria-label="Machine or station"
+                        disabled={!editable}
+                        value={el.machine ?? ""}
+                        options={machineOptions}
+                        className="h-8 w-40"
+                        onChange={(v) =>
+                          setData((d) => {
+                            if (v.trim()) d.elements[i].machine = v;
+                            else delete d.elements[i].machine;
+                            return d;
+                          })
+                        }
+                      />
+                    </TableCell>
                     {modelNames.map((m) => (
                       <TableCell key={m} className="text-right">
                         <Input
@@ -656,7 +845,12 @@ function Editor({ initial }: { initial: YScenario }) {
                       </TableCell>
                     ))}
                     {editable && (
-                      <TableCell className="text-right">
+                      <TableCell className="whitespace-nowrap text-right">
+                        {el.activityType !== "MACHINE" && s.data.elements.slice(i + 1).find((x) => x.operatorId === el.operatorId)?.activityType !== "MACHINE" && (
+                          <Button variant="ghost" size="sm" aria-label="Add machine run time after this element" title="Add the machine run time (automatic cycle) after this element" onClick={() => addMachineTime(i)}>
+                            <Cog aria-hidden="true" /> Machine time
+                          </Button>
+                        )}
                         <Button variant="ghost" size="sm" aria-label={`Remove ${el.name || "element"}`} onClick={() => setData((d) => (d.elements.splice(i, 1), d))}>
                           <Trash2 aria-hidden="true" />
                         </Button>
@@ -667,9 +861,11 @@ function Editor({ initial }: { initial: YScenario }) {
               </TableBody>
             </Table>
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">Empty time = the element does not apply to that model. Machine time is shown beside the bar and does not count in the operator cycle.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Empty time = the element does not apply to that model. Operator time and machine time are separate rows: a Manual row for what the operator does (load, start the machine) and, right after it, a Machine row for the automatic run, with the same machine / station (use the Machine time button). Machine time is shown beside the bar and does not count in the operator cycle.</p>
         </section>
       </div>
+      </TabsContent>
+      </Tabs>
     </div>
   );
 }

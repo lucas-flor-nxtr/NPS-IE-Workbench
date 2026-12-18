@@ -1,5 +1,5 @@
 // Dados de demonstração: tudo leva o prefixo "DEMO" e pode ser removido sem tocar nos dados reais.
-import { addDictItem, deleteDictItem, fetchDictionary, type NewDictItem } from "./dictionary";
+import { deleteDictItem, fetchDictionary } from "./dictionary";
 import { uid, type ActivityType, type ValueCategory, type YamazumiData } from "./yamazumi-domain";
 import { deleteYScenario, fetchYScenarios, newYKey, saveYScenario, type YStatus } from "./yamazumi-store";
 
@@ -29,32 +29,36 @@ const OVER: Row[] = [
   [3, "Inspect", "NNVA", "MANUAL", { [M100]: 20, [M200]: 22 }], [4, "Pack", "VA", "MANUAL", { [M100]: 24, [M200]: 41 }],
 ];
 
-function data(ops: number, rows: Row[], mode: YamazumiData["modelMode"], models: [string, number][]): YamazumiData {
+// Estudo de tempos feito a partir de um vídeo (um operador, bancada + SD77B + SD77A); ciclo de cerca de 46 s.
+const MSD = "DEMO Model SD77";
+type RowM = [number, string, ValueCategory, ActivityType, Record<string, number>, string?];
+const SD77: RowM[] = [
+  [1, "Assemble part on bench fixture", "VA", "MANUAL", one(MSD, 15), "DEMO Bench"],
+  [1, "Walk bench to SD77B", "NVA", "WALK", one(MSD, 2)],
+  [1, "Load / unload and operate at SD77B", "NNVA", "MANUAL", one(MSD, 14), "DEMO SD77B"],
+  [1, "Walk SD77B to SD77A (carrying part)", "NVA", "WALK", one(MSD, 4)],
+  [1, "Load / unload and operate at SD77A", "NNVA", "MANUAL", one(MSD, 7), "DEMO SD77A"],
+  [1, "Walk to bench (carrying part)", "NVA", "WALK", one(MSD, 4)],
+];
+
+function data(ops: number, rows: RowM[], mode: YamazumiData["modelMode"], models: [string, number][]): YamazumiData {
   const operators = Array.from({ length: ops }, (_, i) => ({ id: uid(), label: `Op ${i + 1}` }));
   return {
     modelMode: mode,
     models: models.map(([model, mixPercent]) => ({ model, mixPercent })),
     operators,
-    elements: rows.map((r) => ({ id: uid(), operatorId: operators[r[0] - 1].id, name: r[1], valueCategory: r[2], activityType: r[3], times: r[4] })),
+    elements: rows.map((r) => ({ id: uid(), operatorId: operators[r[0] - 1].id, name: r[1], valueCategory: r[2], activityType: r[3], ...(r[5] ? { machine: r[5] } : {}), times: r[4] })),
   };
 }
 
+// Os dados de demonstração são só fictícios: não entram nos Cadastros (linhas, células, modelos, máquinas).
 export async function generateDemo(plant: string, by: string) {
-  const dict: NewDictItem[] = [
-    { kind: "linha", name: "DEMO Line 1" },
-    { kind: "linha", name: "DEMO Line 2" },
-    { kind: "celula", name: "DEMO Cell 1.1", parent: "DEMO Line 1" },
-    { kind: "celula", name: "DEMO Cell 1.2", parent: "DEMO Line 1" },
-    { kind: "celula", name: "DEMO Cell 2.1", parent: "DEMO Line 2" },
-    ...[M100, M200, MX, MY].map((name) => ({ kind: "modelo" as const, name })),
-  ];
-  const have = await fetchDictionary(plant);
-  for (const it of dict) if (!have.some((h) => h.kind === it.kind && h.name === it.name)) await addDictItem(plant, it, by);
   const sc: [string, string, string, YStatus, number | null, YamazumiData, string][] = [
     ["DEMO 5 operators", "DEMO Cell 1.1", "DEMO Line 1", "aprovado", 60, data(5, BASE.map(([o, n, c, a, t]) => [o, n, c, a, one(M100, t)] as Row), "SINGLE", [[M100, 100]]), "Standard volume"],
     ["DEMO 6 operators", "DEMO Cell 1.1", "DEMO Line 1", "rascunho", 45, data(6, SIX, "SINGLE", [[M100, 100]]), "High volume: cover moved to an extra station"],
     ["DEMO Models 100 and 200", "DEMO Cell 1.2", "DEMO Line 1", "revisao", 40, data(4, OVER, "OVERLAY", [[M100, 100], [M200, 100]]), "Two models in the same cell"],
     ["DEMO Mix 60/40", "DEMO Cell 2.1", "DEMO Line 2", "rascunho", 40, data(3, MIX, "WEIGHTED_MIX", [[MX, 60], [MY, 40]]), "Model X 60% and model Y 40%"],
+    ["DEMO SD77A / SD77B (video study)", "DEMO Cell SD77", "DEMO Line 2", "rascunho", null, data(1, SD77, "SINGLE", [[MSD, 100]]), "One operator between a bench and two machines, timed from a video"],
   ];
   const existing = await fetchYScenarios(plant);
   let n = 0;

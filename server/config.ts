@@ -17,6 +17,14 @@ export const config = {
     clientId: env("AZURE_AD_CLIENT_ID", "ad3f3ec9-1c66-4adc-89aa-424e80d1c084"),
     tenantId: env("AZURE_AD_TENANT_ID", "21942f3d-edf7-4805-9a5b-e03d208249c5"),
   },
+  // Análise de vídeo do Yamazumi (opcional). Sem endpoint e chave o recurso fica
+  // desligado e o app avisa o usuário. Modelo de visão no Azure OpenAI da empresa.
+  videoAi: {
+    endpoint: env("VIDEO_AI_ENDPOINT").replace(/\/+$/, ""),
+    key: env("VIDEO_AI_KEY"),
+    deployment: env("VIDEO_AI_DEPLOYMENT"),
+    apiVersion: env("VIDEO_AI_API_VERSION", "2024-10-21"),
+  },
 };
 
 export function missingConfig(): string[] {

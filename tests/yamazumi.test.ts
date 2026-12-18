@@ -1,4 +1,6 @@
 import { recommend, analyzeScenario, moveElement, stackBlocks, type YamazumiData, type ValueCategory, type ActivityType } from "../src/lib/yamazumi-domain";
+import { importElements } from "../src/lib/yamazumi-import";
+import { machineBalance, wctForOperator, wrapSegments } from "../src/lib/yamazumi-wct";
 let ok = 0, fail = 0;
 const near = (a: number | null | undefined, b: number, msg: string) => {
   if (a != null && Math.abs(a - b) < 0.05) ok++;
@@ -45,6 +47,40 @@ const bad = analyzeScenario(make(3, MIX, "WEIGHTED_MIX", [["X", 60], ["Y", 30]])
 if (bad.problem === "MIX_NOT_100" && bad.views.length === 0) ok++; else { fail++; console.log("FALHA mix 90%"); }
 const blocks = stackBlocks(a && analyzeScenario(d5, null).views[0].elements, "op1", true);
 if (blocks.map((x) => x.name).join(",") === "Montar rolamento,Pegar carcaça,Caminhar" && blocks[2].end === 25) ok++; else { fail++; console.log("FALHA blocos", blocks); }
+// ---- WCT: Op 1 = pegar 4 (manual), montar 18 (manual), prensar 12 (máquina, começa após montar), andar 3 ----
+const wv = analyzeScenario(d5, 60).views[0];
+const w1 = wctForOperator(wv.elements, d5.operators, "op1", 60);
+near(w1.cycle, 25, "WCT ciclo do operador 1 (máquina não conta)");
+near(w1.machine, 12, "WCT tempo de máquina");
+near(w1.rows[2].start, 22, "WCT máquina começa quando a montagem termina");
+near(w1.rows[2].end, 34, "WCT máquina termina");
+near(w1.rows[3].start, 22, "WCT andar começa junto da máquina (operador segue)");
+near(w1.takt, 60, "WCT takt = CT alvo");
+if (!w1.overTakt) ok++; else { fail++; console.log("FALHA WCT overTakt"); }
+const w5 = wctForOperator(wv.elements, d5.operators, "op4", null);
+near(w5.takt, 51, "WCT sem alvo: takt = maior ciclo");
+const wrapped = wrapSegments(50, 70, 60);
+if (wrapped.length === 2 && wrapped[0].to === 60 && wrapped[1].from === 0 && wrapped[1].to === 10) ok++; else { fail++; console.log("FALHA WCT dar a volta", wrapped); }
+const wOver = wctForOperator(wv.elements, d5.operators, "op5", 30);
+if (wOver.overTakt) ok++; else { fail++; console.log("FALHA WCT ciclo acima do takt"); }
+const mbEls = wv.elements.map((e) => (e.id === "e1" ? { ...e, machine: "Bench A" } : e.id === "e2" ? { ...e, machine: "Bench A" } : e.id === "e3" ? { ...e, machine: "Press 1" } : e));
+const mb = machineBalance(mbEls, d5.operators);
+near(mb.rows[0].byMachine["Bench A"], 22, "balanço: tempo do op1 na bancada");
+near(mb.rows[0].byMachine[""], 3, "balanço: elemento sem máquina");
+near(mb.rows[0].total, 25, "balanço: total do op1 (máquina não entra)");
+if (!("Press 1" in mb.rows[0].byMachine) && mb.machines.includes("Bench A") && mb.machines.includes("")) ok++; else { fail++; console.log("FALHA balanço máquinas", mb); }
+near(mb.max, 51, "balanço: maior operador");
+// ---- Importação de CSV ----
+const base = make(2, [[1, "Existente", "VA", "MANUAL", M(5)]], "SINGLE", [["100", 100]]);
+const imp = importElements("Operador;Elemento;Tipo;Categoria;Máquina / Estação;Tempo (s)\nOp 1;Pegar peça;Manual;NNVA;Bancada A;4,5\nOp 3;Prensar;Máquina;VA;Prensa 1;12\nOp 2;;Manual;VA;;3\nOp 2;Andar;Caminhada;NVA;;2\n", base);
+if (!imp.error && imp.elements.length === 3) ok++; else { fail++; console.log("FALHA import linhas", imp); }
+near(imp.elements[0].times["100"], 4.5, "import: vírgula decimal");
+if (imp.elements[1].activityType === "MACHINE" && imp.elements[1].machine === "Prensa 1") ok++; else { fail++; console.log("FALHA import máquina"); }
+if (imp.operators.length === 1 && imp.operators[0].label === "Op 3" && imp.elements[1].operatorId === imp.operators[0].id) ok++; else { fail++; console.log("FALHA import operador novo"); }
+if (imp.elements[0].operatorId === "op1" && imp.elements[2].operatorId === "op2" && imp.elements[2].valueCategory === "NVA" && imp.elements[2].activityType === "WALK") ok++; else { fail++; console.log("FALHA import operador existente"); }
+const impModel = importElements("Element,100,200\n\"Pegar, limpar\",3,4\n", make(1, [], "OVERLAY", [["100", 100], ["200", 100]]));
+if (impModel.elements[0]?.name === "Pegar, limpar" && impModel.elements[0].times["200"] === 4) ok++; else { fail++; console.log("FALHA import por modelo", impModel); }
+if (importElements("Operator;Time\nOp 1;3\n", base).error === "NO_NAME_COLUMN" && importElements("Element\nA\n", base).error === "NO_TIME_COLUMN") ok++; else { fail++; console.log("FALHA import erros"); }
 console.log(`${ok} verificações ok, ${fail} falha(s).`);
 if (fail) process.exit(1);
 

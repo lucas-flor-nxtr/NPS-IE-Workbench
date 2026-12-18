@@ -15,6 +15,8 @@ export interface WorkElement {
   name: string;
   valueCategory: ValueCategory;
   activityType: ActivityType;
+  /** máquina/estação (opcional, do cadastro da planta); usada no WCT */
+  machine?: string;
   /** segundos por nome de modelo */
   times: Record<string, number>;
 }
@@ -34,6 +36,7 @@ export interface ViewElement {
   operatorId: string;
   valueCategory: ValueCategory;
   activityType: ActivityType;
+  machine?: string;
   seconds: number;
 }
 export interface Cycle {
@@ -143,7 +146,7 @@ export interface View {
 export function analyzeScenario(d: YamazumiData, targetCt: number | null) {
   const problem = scenarioProblem(d);
   const toEls = (f: (e: WorkElement) => number): ViewElement[] =>
-    d.elements.map((e) => ({ id: e.id, name: e.name, operatorId: e.operatorId, valueCategory: e.valueCategory, activityType: e.activityType, seconds: f(e) }));
+    d.elements.map((e) => ({ id: e.id, name: e.name, operatorId: e.operatorId, valueCategory: e.valueCategory, activityType: e.activityType, machine: e.machine, seconds: f(e) }));
   const raw = problem
     ? []
     : d.modelMode === "WEIGHTED_MIX"
@@ -223,6 +226,7 @@ export function parseData(s: unknown): YamazumiData {
           name: String(e.name ?? ""),
           valueCategory: VALUE_CATEGORIES.includes(e.valueCategory) ? e.valueCategory : "VA",
           activityType: ACTIVITY_TYPES.includes(e.activityType) ? e.activityType : "MANUAL",
+          ...(typeof e.machine === "string" && e.machine.trim() ? { machine: e.machine.trim() } : {}),
           times: Object.fromEntries(Object.entries(e.times ?? {}).map(([k, v]) => [k, Number(v) || 0])),
         })),
       };
