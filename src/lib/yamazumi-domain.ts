@@ -17,6 +17,8 @@ export interface WorkElement {
   activityType: ActivityType;
   /** máquina/estação (opcional, do cadastro da planta); usada no WCT */
   machine?: string;
+  /** nome de estação provisório (vindo da importação do Excel): ainda falta o usuário escolher a máquina certa */
+  machinePending?: boolean;
   /** segundos por nome de modelo */
   times: Record<string, number>;
 }
@@ -29,6 +31,8 @@ export interface YamazumiData {
   models: ScenarioModel[];
   operators: Operator[];
   elements: WorkElement[];
+  /** motivo desta revisão (opcional, fica dentro do JSON do cenário) */
+  note?: string;
 }
 export interface ViewElement {
   id: string;
@@ -132,8 +136,8 @@ export function scenarioProblem(d: YamazumiData): Problem {
   return null;
 }
 export const PROBLEM_TEXT: Record<Exclude<Problem, null>, string> = {
-  SINGLE_NEEDS_ONE: "Single model mode needs exactly one model.",
-  NEEDS_TWO_OR_MORE: "Choose at least two models for this mode.",
+  SINGLE_NEEDS_ONE: "Single family mode needs exactly one family.",
+  NEEDS_TWO_OR_MORE: "Choose at least two families for this mode.",
   MIX_NOT_100: "The mix must add up to 100%.",
 };
 
@@ -205,6 +209,7 @@ export function moveElement<T extends { id: string; operatorId: string }>(elemen
   return rest;
 }
 
+export const NOTE_MAX = 300;
 export const uid = () => "x" + Math.random().toString(36).slice(2, 10);
 export const emptyData = (): YamazumiData => ({
   modelMode: "SINGLE",
@@ -227,8 +232,10 @@ export function parseData(s: unknown): YamazumiData {
           valueCategory: VALUE_CATEGORIES.includes(e.valueCategory) ? e.valueCategory : "VA",
           activityType: ACTIVITY_TYPES.includes(e.activityType) ? e.activityType : "MANUAL",
           ...(typeof e.machine === "string" && e.machine.trim() ? { machine: e.machine.trim() } : {}),
+          ...(e.machinePending === true && typeof e.machine === "string" && e.machine.trim() ? { machinePending: true } : {}),
           times: Object.fromEntries(Object.entries(e.times ?? {}).map(([k, v]) => [k, Number(v) || 0])),
         })),
+        ...(typeof d.note === "string" && d.note.trim() ? { note: d.note.trim().slice(0, NOTE_MAX) } : {}),
       };
     }
   } catch {
@@ -285,7 +292,7 @@ export function recommend(d: YamazumiData, targetCt: number | null): Recommendat
       id: "target",
       tone: "critical",
       title: `Cycle time ${r1(ct)} is above the target ${r1(T)} (+${r1(ct - T)})`,
-      detail: `Operators above the target: ${over.join(", ")}${res.views.length > 1 ? ` (model ${view.label})` : ""}. Move work to operators with slack or reduce the content of the bottleneck.`,
+      detail: `Operators above the target: ${over.join(", ")}${res.views.length > 1 ? ` (family ${view.label})` : ""}. Move work to operators with slack or reduce the content of the bottleneck.`,
     });
   }
   if (best) {
@@ -348,7 +355,7 @@ export function recommend(d: YamazumiData, targetCt: number | null): Recommendat
     });
     const bad = per.filter((p) => p.ct > T + 1e-9);
     if (bad.length && (d.modelMode === "WEIGHTED_MIX" ? ct <= T + 1e-9 : bad.length < per.length))
-      out.push({ id: "mix", tone: "warning", title: `${bad.map((b) => b.m).join(", ")} above the target`, detail: `${bad.map((b) => `${b.m} ${r1(b.ct)}`).join(", ")} vs target ${r1(T)}. ${d.modelMode === "WEIGHTED_MIX" ? "The mix average hides it: sequence the models (heijunka) and do not run them in long batches." : "Balance for the critical model or sequence the models."}` });
+      out.push({ id: "mix", tone: "warning", title: `${bad.map((b) => b.m).join(", ")} above the target`, detail: `${bad.map((b) => `${b.m} ${r1(b.ct)}`).join(", ")} vs target ${r1(T)}. ${d.modelMode === "WEIGHTED_MIX" ? "The mix average hides it: sequence the families (heijunka) and do not run them in long batches." : "Balance for the critical family or sequence the families."}` });
   }
 
   if (!out.some((r) => r.tone === "critical" || r.tone === "warning"))

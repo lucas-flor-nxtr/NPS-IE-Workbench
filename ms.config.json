@@ -23,6 +23,9 @@
             "fluxo_048bfb": {
               "tableName": "Fluxo-048bfb"
             },
+            "fluxoplanta_048bfb": {
+              "tableName": "FluxoPlanta-048bfb"
+            },
             "maquinas_048bfb": {
               "tableName": "Maquinas-048bfb"
             },
@@ -55,7 +58,8 @@
         "acessos_048bfb",
         "cadastros_048bfb",
         "yamazumi_048bfb",
-        "plantas_048bfb"
+        "plantas_048bfb",
+        "fluxoplanta_048bfb"
       ],
       "displayName": "SharePoint",
       "id": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"

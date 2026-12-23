@@ -161,18 +161,18 @@ export const CASE_LABEL: Record<CaseKind, string> = {
   "campanha-dedicada": "Máquina de campanha → máquina contínua",
   "dedicada-campanha": "Máquina contínua → máquina de campanha",
   "campanha-campanha": "Máquina de campanha → máquina de campanha",
-  "dedicada-dedicada": "Fluxo contínuo (sem troca de modelo)",
+  "dedicada-dedicada": "Fluxo contínuo (sem troca de família)",
 };
 
 export const CASE_RULE: Record<CaseKind, string> = {
   "campanha-dedicada":
-    "Cobre o consumo do cliente enquanto o fornecedor roda os outros modelos e faz as trocas. Limitado ao lote do fornecedor.",
+    "Cobre o consumo do cliente enquanto o fornecedor roda as outras famílias e faz as trocas. Limitado ao lote do fornecedor.",
   "dedicada-campanha":
     "Protege o cliente durante o setup do fornecedor e guarda o déficit quando o cliente é mais rápido durante a campanha.",
   "campanha-campanha":
-    "As duas máquinas trocam de modelo: o buffer protege o setup do fornecedor (operação sincronizada).",
+    "As duas máquinas trocam de família: o buffer protege o setup do fornecedor (operação sincronizada).",
   "dedicada-dedicada":
-    "Sem troca de modelo: só a proteção de setup, quando houver. Diferença de ritmo não se resolve com estoque.",
+    "Sem troca de família: só a proteção de setup, quando houver. Diferença de ritmo não se resolve com estoque.",
 };
 
 export const COMPONENT_LABEL: Record<ComponentKey, string> = {
@@ -760,7 +760,7 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
         priority: "alta",
         target: { kind: "machine", id: ma.id },
         title: `CT não informado: ${modelName(id)} na ${ma.name}`,
-        why: "Sem o tempo de ciclo, a taxa da máquina para esse modelo é zero e os buffers ligados a ela não podem ser calculados.",
+        why: "Sem o tempo de ciclo, a taxa da máquina para essa família é zero e os buffers ligados a ela não podem ser calculados.",
         actions: ["Informe o CT em Dados › Máquinas."],
       });
     if (ma.infeasible)
@@ -769,7 +769,7 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
         priority: "alta",
         target: { kind: "machine", id: ma.id },
         title: `Capacidade insuficiente na ${ma.name}`,
-        why: "A demanda dos modelos contínuos sozinha já ocupa toda a máquina, antes de qualquer campanha ou setup.",
+        why: "A demanda das famílias contínuas sozinha já ocupa toda a máquina, antes de qualquer campanha ou setup.",
         actions: [`Reveja a demanda, o CT ou o OEE da ${ma.name}.`, "Avalie outro roteiro ou uma máquina adicional."],
       });
   }
@@ -807,7 +807,7 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
           title: `Premissa otimista na ${mName(wId)}`,
           why: `O buffer ${after ? bufferCode(sc, after.boundary) : "seguinte"} é calculado com a ${mName(wId)} a ${fmt1(wRate)} pcs/h, mas o buffer ${before ? bufferCode(sc, before.boundary) : "anterior"} só cobre o setup do fornecedor. Sem estoque de déficit, a ${mName(wId)} anda no ritmo de quem a alimenta: ${feeders(wId)}.`,
           actions: [
-            `Sincronizada: total de buffers ${fmt0(sync.totals.final)} pcs (${fmtDelta(sync.totals.final - total)}). A ${mName(wId)} fica mais tempo fora de cada modelo e os buffers depois dela crescem.`,
+            `Sincronizada: total de buffers ${fmt0(sync.totals.final)} pcs (${fmtDelta(sync.totals.final - total)}). A ${mName(wId)} fica mais tempo fora de cada família e os buffers depois dela crescem.`,
             `Velocidade plena: total ${fmt0(full.totals.final)} pcs (${fmtDelta(full.totals.final - total)}). Os buffers antes da ${mName(wId)} passam a guardar o déficit.`,
             "Escolha no seletor Premissa a opção que descreve a operação real.",
           ],
@@ -836,9 +836,9 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
       priority: "media",
       target: { kind: "sistema" },
       title: `${m.name} ativo com campanha 0`,
-      why: `Ele reserva uma troca por rodada sem produzir (${listJoin(items)}), o que aumenta o tempo em que essas máquinas ficam fora dos outros modelos.`,
+      why: `Ele reserva uma troca por rodada sem produzir (${listJoin(items)}), o que aumenta o tempo em que essas máquinas ficam fora das outras famílias.`,
       actions: [
-        `Se o ${m.name} não está em produção, desative-o em Dados › Modelos: total de buffers ${fmt0(total)} → ${fmt0(off.totals.final)} pcs (${fmtDelta(off.totals.final - total)}).`,
+        `Se o ${m.name} não está em produção, desative-o em Dados › Famílias: total de buffers ${fmt0(total)} → ${fmt0(off.totals.final)} pcs (${fmtDelta(off.totals.final - total)}).`,
         `Se ele vai entrar em produção, informe a campanha real.`,
       ],
     });
@@ -878,7 +878,7 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
           priority: "media",
           target: { kind: "machine", id: ma.id },
           title: `Sequência de menor setup na ${ma.name}`,
-          why: `Na ordem da lista de modelos a rodada soma ${fmtMin(ma.setupListOrder)} de setup; a melhor sequência soma ${fmtMin(ma.setupPerRotation)} (${fmtPct(saving / ma.setupListOrder)} a menos).`,
+          why: `Na ordem da lista de famílias a rodada soma ${fmtMin(ma.setupListOrder)} de setup; a melhor sequência soma ${fmtMin(ma.setupPerRotation)} (${fmtPct(saving / ma.setupListOrder)} a menos).`,
           actions: [
             `Programe a ${ma.name} na sequência ${ma.rotation.map(modelName).join(" → ")}.`,
             ...(ma.setupWorst != null ? [`A pior sequência possível soma ${fmtMin(ma.setupWorst)}.`] : []),
@@ -943,7 +943,7 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
       const rates = pos.map((p) => rateOf(mach(p.machineId)!, m.id)).filter((r) => r > 0);
       const pace = rates.length ? Math.min(...rates) : 0;
       const sharedNames = pos.map((p) => an.machines[p.machineId]).filter((x) => x.role === "campanha").map((x) => x.name);
-      const actions = [`Informe a demanda do ${m.name} (pcs/dia) em Dados › Modelos.`];
+      const actions = [`Informe a demanda do ${m.name} (pcs/dia) em Dados › Famílias.`];
       if (pace > 0) {
         const guess = whatIf((s) => {
           const x = s.models.find((y) => y.id === m.id);
@@ -958,7 +958,7 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
         priority: "alta",
         target,
         title: `${tag}: buffer indefinido`,
-        why: `O ${m.name} é contínuo, mas passa por ${listJoin(sharedNames)}, que rodam campanhas de outros modelos. Sem a demanda dele, o tempo que essas máquinas dedicam ao ${m.name} fica fora do ciclo: este buffer não pode ser calculado e os buffers dos outros modelos que dependem da ausência dessas máquinas podem estar subestimados.`,
+        why: `O ${m.name} é contínuo, mas passa por ${listJoin(sharedNames)}, que rodam campanhas de outras famílias. Sem a demanda dele, o tempo que essas máquinas dedicam ao ${m.name} fica fora do ciclo: este buffer não pode ser calculado e os buffers das outras famílias que dependem da ausência dessas máquinas podem estar subestimados.`,
         actions,
       });
       continue;
@@ -979,7 +979,7 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
         actions: [
           `Aumentar a campanha do ${m.name} para ao menos ${fmt0(ceilMult(b.need, b.multiple))} pcs.`,
           ...(sb ? [`SMED na ${U} (−50% no setup): a necessidade cai para ${fmt0(sb.need)} pcs.`] : []),
-          `Lotes menores dos outros modelos na ${U} encurtam a ausência, se ela tiver folga (${fmtPct(maU.util)} do ciclo hoje).`,
+          `Lotes menores das outras famílias na ${U} encurtam a ausência, se ela tiver folga (${fmtPct(maU.util)} do ciclo hoje).`,
         ],
       });
     }
@@ -1138,7 +1138,7 @@ export function recommend(sc: Scenario, an: Analysis): Recommendation[] {
         priority: below ? "alta" : above > 0 ? "media" : "baixa",
         target: { kind: "machine", id: worst.id },
         title: `Campanhas x demanda: ciclo mínimo de ${fmtH(worst.epei)}`,
-        why: `Com a demanda informada e utilização máxima de ${fmtPct(sc.maxUtil)}, a ${worst.name} precisa de ao menos ${fmtH(worst.epei)} entre visitas ao mesmo modelo (EPEI). ${listJoin(lines)}.`,
+        why: `Com a demanda informada e utilização máxima de ${fmtPct(sc.maxUtil)}, a ${worst.name} precisa de ao menos ${fmtH(worst.epei)} entre visitas à mesma família (EPEI). ${listJoin(lines)}.`,
         actions: [
           below
             ? "Campanhas abaixo da mínima: a máquina não dá conta das trocas. Aumente-as ou reduza o setup."

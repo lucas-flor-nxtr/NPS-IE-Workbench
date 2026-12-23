@@ -1,4 +1,4 @@
-// Dicionário (cadastros) por planta: linhas, células, modelos e máquinas.
+// Dicionário (cadastros) por planta: linhas, células, famílias e máquinas.
 // Compartilhado pelos módulos WIP Buffer e Yamazumi. Cada planta tem o seu.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cadastros_048bfbService } from "../../generated/services/Cadastros_048bfbService";
@@ -7,14 +7,17 @@ import { Modelos_048bfbService } from "../../generated/services/Modelos_048bfbSe
 import { Maquinas_048bfbService } from "../../generated/services/Maquinas_048bfbService";
 import { canEdit, isAdmin, type Me } from "./access";
 import { hasCell, replaceCell } from "./cells";
+import { isDemoName } from "./demo-name";
 
 export type DictKind = "linha" | "celula" | "modelo" | "maquina";
 export const DICT_KINDS: { id: DictKind; label: string; plural: string }[] = [
   { id: "linha", label: "Line", plural: "Lines" },
   { id: "celula", label: "Cell", plural: "Cells" },
-  { id: "modelo", label: "Model", plural: "Models" },
+  { id: "modelo", label: "Family", plural: "Families" },
   { id: "maquina", label: "Machine", plural: "Machines" },
 ];
+/** O que a tela dos Cadastros mostra: a linha não é usada (o fluxo é uma rede de células e máquinas). Dados antigos de linha ficam no banco, só não aparecem. */
+export const VISIBLE_KINDS = DICT_KINDS.filter((k) => k.id !== "linha");
 export interface DictItem {
   id: number;
   plant: string;
@@ -79,6 +82,8 @@ export interface NewDictItem {
   parent?: string;
   oee?: number | null;
   changeoverMin?: number | null;
+  /** não cria se já existir item deste tipo com o mesmo nome (ex.: unidade do estudo que é uma célula, não uma máquina) */
+  skipIfKind?: DictKind;
 }
 function fieldsOf(plant: string, it: NewDictItem, by: string) {
   return {
@@ -93,6 +98,7 @@ function fieldsOf(plant: string, it: NewDictItem, by: string) {
   };
 }
 export async function addDictItem(plant: string, it: NewDictItem, by: string) {
+  if (isDemoName(it.name)) throw new Error("demo-name"); // dados de demonstração nunca entram no Master data
   const r = await Cadastros_048bfbService.create(fieldsOf(plant, it, by) as never);
   if (!r.success) throw r.error;
 }
@@ -112,11 +118,13 @@ export async function deleteDictItem(id: number) {
 
 /** Acrescenta ao dicionário o que um estudo usa e ainda não existe (por nome, sem diferenciar maiúsculas). */
 export async function ensureInDictionary(plant: string, items: NewDictItem[], by: string): Promise<number> {
-  const clean = items.filter((i) => i.name.trim());
+  // nomes de demonstração (DEMO…) nunca entram no Master data; a célula-mãe DEMO é descartada, a máquina fica sem célula
+  const clean = items.filter((i) => i.name.trim() && !isDemoName(i.name)).map((i) => (i.parent && isDemoName(i.parent) ? { ...i, parent: "" } : i));
   if (!plant || !clean.length) return 0;
   const have = await fetchDictionary(plant);
   const missing: NewDictItem[] = [];
   for (const it of clean) {
+    if (it.skipIfKind && have.some((x) => x.kind === it.skipIfKind && sameName(x.name, it.name))) continue;
     const dup = (x: { kind: DictKind; name: string }) => x.kind === it.kind && sameName(x.name, it.name);
     if (!have.some(dup) && !missing.some(dup)) missing.push(it);
   }

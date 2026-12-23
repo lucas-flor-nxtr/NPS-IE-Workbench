@@ -63,8 +63,8 @@ export function LauncherPage() {
           <span className="font-semibold">Master data</span>
           <span className="block text-muted-foreground">
             {canManageDictionary(me.data, plant)
-              ? "Lines, cells, models and machines of this plant, shared by both modules. You can correct, merge and deactivate items."
-              : "Lines, cells, models and machines of this plant, shared by both modules."}
+              ? "Cells, families and machines of this plant, shared by both modules. You can correct, merge and deactivate items."
+              : "Cells, families and machines of this plant, shared by both modules."}
           </span>
         </span>
         <ArrowRight className="size-4 text-muted-foreground" aria-hidden="true" />

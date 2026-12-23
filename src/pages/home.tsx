@@ -149,7 +149,7 @@ function ScenarioCard({
         <Fact label="Supermercado total" sub={s.totalPcs != null ? `${fmt0(s.totalPcs)} pcs` : undefined}>
           {s.containers != null && s.containers > 0 ? plural(s.containers, "caixa", "caixas") : s.totalPcs != null ? `${fmt0(s.totalPcs)} pcs` : "—"}
         </Fact>
-        <Fact label="Troca de modelo" sub={s.bottleneck ? `definido por ${s.bottleneck}` : undefined}>
+        <Fact label="Troca de família" sub={s.bottleneck ? `definido por ${s.bottleneck}` : undefined}>
           {s.cycleH != null ? `a cada ${fmtH(s.cycleH)}` : "sem troca"}
         </Fact>
       </dl>
@@ -157,7 +157,7 @@ function ScenarioCard({
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           {s.models != null && s.machines != null
-            ? `${plural(s.models, "modelo ativo", "modelos ativos")} · ${plural(s.machines, "máquina", "máquinas")}`
+            ? `${plural(s.models, "família ativa", "famílias ativas")} · ${plural(s.machines, "máquina", "máquinas")}`
             : null}
           {updated && (
             <span className="block">
@@ -258,7 +258,7 @@ function NewForm({ seed, onCreate, onCancel }: { seed: Seed; onCreate: (d: Draft
     const get = (k: string) => String(f.get(k) ?? "").trim();
     const name = get("nome");
     if (!name) return;
-    // A planta é a ativa no menu. As células e linhas envolvidas são escolhidas dentro do estudo
+    // A planta é a ativa no menu. As células envolvidas são escolhidas dentro do estudo
     // (numa cópia, vêm do estudo de origem).
     onCreate({
       key: newScenarioKey(),

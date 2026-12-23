@@ -1,13 +1,14 @@
 // Dados de demonstração: tudo leva o prefixo "DEMO" e pode ser removido sem tocar nos dados reais.
 import { deleteDictItem, fetchDictionary } from "./dictionary";
+import { DEMO, isDemoName } from "./demo-name";
 import { uid, type ActivityType, type ValueCategory, type YamazumiData } from "./yamazumi-domain";
 import { deleteYScenario, fetchYScenarios, newYKey, saveYScenario, type YStatus } from "./yamazumi-store";
 
-export const DEMO = "DEMO";
-export const isDemo = (name: string) => name.trim().toUpperCase().startsWith(DEMO);
+export { DEMO };
+export const isDemo = isDemoName;
 
 type Row = [number, string, ValueCategory, ActivityType, Record<string, number>];
-const M100 = "DEMO Model 100", M200 = "DEMO Model 200", MX = "DEMO Model X", MY = "DEMO Model Y";
+const M100 = "DEMO Family 100", M200 = "DEMO Family 200", MX = "DEMO Family X", MY = "DEMO Family Y";
 const one = (m: string, t: number) => ({ [m]: t });
 const BASE: [number, string, ValueCategory, ActivityType, number][] = [
   [1, "Pick housing", "NNVA", "MANUAL", 4], [1, "Fit bearing", "VA", "MANUAL", 18], [1, "Press bearing", "VA", "MACHINE", 12], [1, "Walk to bench B", "NVA", "WALK", 3],
@@ -20,7 +21,7 @@ const SIX: Row[] = BASE.map(([o, n, c, a, t]) => [n === "Fit cover" ? 6 : n === 
 SIX.push([6, "Final check", "NNVA", "MANUAL", one(M100, 5)]);
 const MIX: Row[] = [
   [1, "Pick part", "NNVA", "MANUAL", { [MX]: 5, [MY]: 5 }], [1, "Fit bracket", "VA", "MANUAL", { [MX]: 10, [MY]: 20 }],
-  [2, "Weld", "VA", "MANUAL", { [MX]: 30, [MY]: 40 }], [2, "Grind (model Y only)", "NVA", "MANUAL", { [MY]: 10 }],
+  [2, "Weld", "VA", "MANUAL", { [MX]: 30, [MY]: 40 }], [2, "Grind (family Y only)", "NVA", "MANUAL", { [MY]: 10 }],
   [3, "Inspect", "NNVA", "MANUAL", { [MX]: 12, [MY]: 12 }], [3, "Pack", "VA", "MANUAL", { [MX]: 15, [MY]: 15 }],
 ];
 const OVER: Row[] = [
@@ -30,7 +31,7 @@ const OVER: Row[] = [
 ];
 
 // Estudo de tempos feito a partir de um vídeo (um operador, bancada + SD77B + SD77A); ciclo de cerca de 46 s.
-const MSD = "DEMO Model SD77";
+const MSD = "DEMO Family SD77";
 type RowM = [number, string, ValueCategory, ActivityType, Record<string, number>, string?];
 const SD77: RowM[] = [
   [1, "Assemble part on bench fixture", "VA", "MANUAL", one(MSD, 15), "DEMO Bench"],
@@ -56,16 +57,16 @@ export async function generateDemo(plant: string, by: string) {
   const sc: [string, string, string, YStatus, number | null, YamazumiData, string][] = [
     ["DEMO 5 operators", "DEMO Cell 1.1", "DEMO Line 1", "aprovado", 60, data(5, BASE.map(([o, n, c, a, t]) => [o, n, c, a, one(M100, t)] as Row), "SINGLE", [[M100, 100]]), "Standard volume"],
     ["DEMO 6 operators", "DEMO Cell 1.1", "DEMO Line 1", "rascunho", 45, data(6, SIX, "SINGLE", [[M100, 100]]), "High volume: cover moved to an extra station"],
-    ["DEMO Models 100 and 200", "DEMO Cell 1.2", "DEMO Line 1", "revisao", 40, data(4, OVER, "OVERLAY", [[M100, 100], [M200, 100]]), "Two models in the same cell"],
-    ["DEMO Mix 60/40", "DEMO Cell 2.1", "DEMO Line 2", "rascunho", 40, data(3, MIX, "WEIGHTED_MIX", [[MX, 60], [MY, 40]]), "Model X 60% and model Y 40%"],
+    ["DEMO Families 100 and 200", "DEMO Cell 1.2", "DEMO Line 1", "revisao", 40, data(4, OVER, "OVERLAY", [[M100, 100], [M200, 100]]), "Two families in the same cell"],
+    ["DEMO Mix 60/40", "DEMO Cell 2.1", "DEMO Line 2", "rascunho", 40, data(3, MIX, "WEIGHTED_MIX", [[MX, 60], [MY, 40]]), "Family X 60% and family Y 40%"],
     ["DEMO SD77A / SD77B (video study)", "DEMO Cell SD77", "DEMO Line 2", "rascunho", null, data(1, SD77, "SINGLE", [[MSD, 100]]), "One operator between a bench and two machines, timed from a video"],
   ];
   const existing = await fetchYScenarios(plant);
   let n = 0;
-  for (const [name, cell, line, status, target, d, desc] of sc) {
+  for (const [name, cell, , status, target, d, desc] of sc) {
     if (existing.some((e) => e.name === name)) continue;
     const key = newYKey();
-    await saveYScenario({ key, plant, line, cell, name, description: desc, status, revision: 1, lineage: key, targetCt: target, data: d, ctSeconds: null, efficiency: null, modifiedBy: by, modified: "" }, by);
+    await saveYScenario({ key, plant, line: "", cell, name, description: desc, status, revision: 1, lineage: key, targetCt: target, data: d, ctSeconds: null, efficiency: null, modifiedBy: by, modified: "" }, by);
     n++;
   }
   return n;

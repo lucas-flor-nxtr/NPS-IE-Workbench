@@ -203,15 +203,15 @@ export function CampaignPanel({ sc, fa, onChange }: { sc: Scenario; fa: FlowAnal
       <div className="space-y-1 rounded-lg bg-muted/60 p-3 text-sm">
         <p className="font-medium">O que é uma campanha</p>
         <p className="text-muted-foreground">
-          É quando a montagem final roda uma quantidade de um só modelo, seguida (pedido grande, recuperação de atraso ou lote fechado). Enquanto isso, as outras
-          montagens continuam consumindo os outros modelos, então as máquinas compartilhadas precisam deixar estoque deles pronto antes.
+          É quando a montagem final roda uma quantidade de uma só família, seguida (pedido grande, recuperação de atraso ou lote fechado). Enquanto isso, as outras
+          montagens continuam consumindo as outras famílias, então as máquinas compartilhadas precisam deixar estoque delas pronto antes.
         </p>
-        <p className="text-muted-foreground">Informe o modelo e a quantidade para ver quando começar a preparar, o que precisa estar nos buffers e se isso cabe no que o estudo já dimensionou.</p>
+        <p className="text-muted-foreground">Informe a família e a quantidade para ver quando começar a preparar, o que precisa estar nos buffers e se isso cabe no que o estudo já dimensionou.</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-sm">
-          Modelo
-          <NativeSelect value={modelId} onChange={(e) => setModelId(e.target.value)} aria-label="Modelo da campanha">
+          Família
+          <NativeSelect value={modelId} onChange={(e) => setModelId(e.target.value)} aria-label="Família da campanha">
             {routed.map((m) => (
               <NativeSelectOption key={m.id} value={m.id}>
                 {m.name}
@@ -276,7 +276,7 @@ export function CampaignPanel({ sc, fa, onChange }: { sc: Scenario; fa: FlowAnal
                   <TableHeader>
                     <TableRow>
                       <TableHead scope="col">Buffer</TableHead>
-                      <TableHead scope="col">Modelo</TableHead>
+                      <TableHead scope="col">Família</TableHead>
                       <TableHead scope="col" className="text-right">Precisa na campanha</TableHead>
                       <TableHead scope="col" className="text-right">Já dimensionado</TableHead>
                       <TableHead scope="col">Situação</TableHead>
@@ -288,7 +288,7 @@ export function CampaignPanel({ sc, fa, onChange }: { sc: Scenario; fa: FlowAnal
                         <TableHead scope="row" className="font-medium">{r.label}</TableHead>
                         <TableCell>
                           {name(r.modelId)}
-                          <span className="block text-xs text-muted-foreground">{r.isCampaignModel ? "modelo da campanha" : "estoque antecipado"}</span>
+                          <span className="block text-xs text-muted-foreground">{r.isCampaignModel ? "família da campanha" : "estoque antecipado"}</span>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{qtyText(r.needBoxes, r.needPcs)}</TableCell>
                         <TableCell className="text-right tabular-nums">{qtyText(r.sizedBoxes, r.sizedPcs)}</TableCell>
@@ -337,7 +337,7 @@ export function CampaignPanel({ sc, fa, onChange }: { sc: Scenario; fa: FlowAnal
                 })}
               </svg>
               <ul className="mt-2 flex flex-wrap gap-4 text-xs text-muted-foreground">
-                <li><span className="mr-1 inline-block size-2.5 rounded-sm" style={{ background: C4, opacity: 0.5 }} />Antecipar outros modelos (lotes maiores, menos trocas)</li>
+                <li><span className="mr-1 inline-block size-2.5 rounded-sm" style={{ background: C4, opacity: 0.5 }} />Antecipar outras famílias (lotes maiores, menos trocas)</li>
                 <li><span className="mr-1 inline-block size-2.5 rounded-sm" style={{ background: C1 }} />Troca</li>
                 <li><span className="mr-1 inline-block size-2.5 rounded-sm" style={{ background: C3 }} />Campanha</li>
               </ul>
@@ -353,7 +353,7 @@ export function CampaignPanel({ sc, fa, onChange }: { sc: Scenario; fa: FlowAnal
                   <TableHead scope="col" className="text-right">Velocidade</TableHead>
                   <TableHead scope="col" className="text-right">Começa (h antes)</TableHead>
                   <TableHead scope="col">Estoque de partida da campanha</TableHead>
-                  <TableHead scope="col">Antecipar dos outros modelos</TableHead>
+                  <TableHead scope="col">Antecipar das outras famílias</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -475,7 +475,7 @@ function MachineImpact({ sc, fa }: { sc: Scenario; fa: FlowAnalysis }) {
       </div>
       <p className="text-xs font-medium">{summary}</p>
       {driverName && <p className="text-xs text-muted-foreground">{`O ciclo é definido por ${driverName}: melhorias nela tendem a render mais.`}</p>}
-      {!cur?.cyclic && cur && <p className="text-xs text-muted-foreground">Esta máquina não tem troca de modelo; só o CT se aplica.</p>}
+      {!cur?.cyclic && cur && <p className="text-xs text-muted-foreground">Esta máquina não tem troca de família; só o CT se aplica.</p>}
     </figure>
   );
 }
@@ -500,10 +500,10 @@ function CampaignCurveCard({ sc, fa, modelId, qty, name }: { sc: Scenario; fa: F
   const data = c.points.map((p) => ({ name: fmt0(p.qty), Estoque: p.stock, Prazo: p.leadH }));
   const cur = c.points.find((p) => p.today);
   const summary = cur?.leadH != null
-    ? `${fmt0(qty)} ${name}: antecipar ${fmt0(cur.stock ?? 0)} ${c.unit} dos outros modelos e começar ${fmtH(cur.leadH)} antes do fim. A linha tracejada marca a quantidade informada.`
+    ? `${fmt0(qty)} ${name}: antecipar ${fmt0(cur.stock ?? 0)} ${c.unit} das outras famílias e começar ${fmtH(cur.leadH)} antes do fim. A linha tracejada marca a quantidade informada.`
     : "Sem capacidade para essa campanha com os dados atuais.";
   return (
-    <ChartCard title="Quantidade da campanha × estoque e prazo" question="Quanto maior a campanha, quanto estoque dos outros modelos e quanto tempo antes é preciso?" summary={summary}>
+    <ChartCard title="Quantidade da campanha × estoque e prazo" question="Quanto maior a campanha, quanto estoque das outras famílias e quanto tempo antes é preciso?" summary={summary}>
       <ResponsiveContainer>
         <LineChart data={data} margin={{ right: 8 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} />

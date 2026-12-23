@@ -53,7 +53,7 @@ export function planCampaign(sc: Scenario, fa: FlowAnalysis, modelId: string, qt
   const empty: CampaignPlan = { ok: false, issue: null, qty, steps: [], leadH: 0, leadDays: 0, driverId: null, triggerBoxes: null, triggerPcs: 0 };
   if (!(qty > 0)) return { ...empty, issue: "Informe a quantidade da campanha." };
   const route = routePositions(sc, modelId);
-  if (!route.length) return { ...empty, issue: "O modelo não tem roteiro na aba Fluxo." };
+  if (!route.length) return { ...empty, issue: "A família não tem roteiro na aba Fluxo." };
   const defs = Object.fromEntries(sc.machines.map((k) => [k.id, k]));
   const bufName = (bd: number) => `${sc.buffers[bd]?.code ?? ""} · ${sc.buffers[bd]?.name ?? ""}`.trim();
   const steps: CampaignStep[] = route.map((pos) => {
@@ -83,10 +83,10 @@ export function planCampaign(sc: Scenario, fa: FlowAnalysis, modelId: string, qt
       bufferLabel: pos.stage > 0 ? bufName(pos.stage - 1) : null,
       boundary: pos.stage > 0 ? pos.stage - 1 : null,
       others: [],
-      issue: rate > 0 ? null : "sem CT para este modelo",
+      issue: rate > 0 ? null : "sem CT para esta família",
     };
   });
-  if (steps.some((s) => !(s.rate > 0))) return { ...empty, steps, issue: "Falta CT do modelo em alguma máquina do roteiro." };
+  if (steps.some((s) => !(s.rate > 0))) return { ...empty, steps, issue: "Falta CT da família em alguma máquina do roteiro." };
 
   // programação de trás para a frente: a última máquina termina em 0
   const n = steps.length;
@@ -137,7 +137,7 @@ export function planCampaign(sc: Scenario, fa: FlowAnalysis, modelId: string, qt
       need += pcs / (p.rates[o] || Infinity);
     }
     if (need > 0) {
-      if (!(s.slackFrac > 1e-6)) s.issue = "sem capacidade para antecipar os outros modelos, mesmo sem trocas";
+      if (!(s.slackFrac > 1e-6)) s.issue = "sem capacidade para antecipar as outras famílias, mesmo sem trocas";
       s.prepH = s.slackFrac > 1e-6 ? need / s.slackFrac : Infinity;
       if (p.cyclic && p.cycleH > 0 && Number.isFinite(s.prepH)) s.skippedSetups = Math.ceil(s.prepH / p.cycleH - 1e-9);
     }
@@ -154,7 +154,7 @@ export function planCampaign(sc: Scenario, fa: FlowAnalysis, modelId: string, qt
   const ok = steps.every((s) => !s.issue);
   return {
     ok,
-    issue: ok ? null : "Alguma máquina não tem capacidade para antecipar o estoque dos outros modelos, mesmo sem trocas.",
+    issue: ok ? null : "Alguma máquina não tem capacidade para antecipar o estoque das outras famílias, mesmo sem trocas.",
     qty,
     steps,
     leadH: -earliest,

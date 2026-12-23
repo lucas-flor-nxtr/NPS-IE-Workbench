@@ -1,6 +1,6 @@
 import { recommend, analyzeScenario, moveElement, stackBlocks, type YamazumiData, type ValueCategory, type ActivityType } from "../src/lib/yamazumi-domain";
 import { importElements } from "../src/lib/yamazumi-import";
-import { machineBalance, wctForOperator, wrapSegments } from "../src/lib/yamazumi-wct";
+import { machineBalance, machineOccupancy, wctForOperator, wctLosses, wrapSegments } from "../src/lib/yamazumi-wct";
 let ok = 0, fail = 0;
 const near = (a: number | null | undefined, b: number, msg: string) => {
   if (a != null && Math.abs(a - b) < 0.05) ok++;
@@ -70,6 +70,22 @@ near(mb.rows[0].byMachine[""], 3, "balanço: elemento sem máquina");
 near(mb.rows[0].total, 25, "balanço: total do op1 (máquina não entra)");
 if (!("Press 1" in mb.rows[0].byMachine) && mb.machines.includes("Bench A") && mb.machines.includes("")) ok++; else { fail++; console.log("FALHA balanço máquinas", mb); }
 near(mb.max, 51, "balanço: maior operador");
+// ---- WCT: ocupação das máquinas e perdas (caminhada + espera) ----
+const occ = machineOccupancy(mbEls, 60);
+if (occ.length === 2 && occ[0].machine === "" && occ[1].machine === "Press 1") ok++; else { fail++; console.log("FALHA ocupação: máquinas", occ); }
+near(occ[0].seconds, 20, "ocupação: máquina sem nome (teste do op4)");
+near(occ[1].seconds, 12, "ocupação: prensa 1");
+near(occ[1].share, 0.2, "ocupação: 12 s de 60 s");
+near(occ[1].idle, 48, "ocupação: folga da prensa");
+const occOver = machineOccupancy(mbEls, 10);
+if ((occOver[0].share ?? 0) > 1 && (occOver[0].idle ?? 0) < 0) ok++; else { fail++; console.log("FALHA ocupação acima do takt", occOver); }
+if (machineOccupancy(mbEls, 0).every((r) => r.share === null && r.idle === null)) ok++; else { fail++; console.log("FALHA ocupação sem takt"); }
+const loss = wctLosses(d5.operators.map((o) => wctForOperator(wv.elements, d5.operators, o.id, 60)));
+near(loss.walk, 9, "perdas: caminhada (3 + 6)");
+near(loss.wait, 5, "perdas: espera");
+near(loss.total, 14, "perdas: caminhada + espera");
+near(loss.cycles, 183, "perdas: soma dos ciclos (máquina não entra)");
+near((loss.share ?? 0) * 100, (14 / 183) * 100, "perdas: % dos ciclos");
 // ---- Importação de CSV ----
 const base = make(2, [[1, "Existente", "VA", "MANUAL", M(5)]], "SINGLE", [["100", 100]]);
 const imp = importElements("Operador;Elemento;Tipo;Categoria;Máquina / Estação;Tempo (s)\nOp 1;Pegar peça;Manual;NNVA;Bancada A;4,5\nOp 3;Prensar;Máquina;VA;Prensa 1;12\nOp 2;;Manual;VA;;3\nOp 2;Andar;Caminhada;NVA;;2\n", base);

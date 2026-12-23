@@ -30,7 +30,7 @@ export type ListKey = "etapas" | "modelos" | "maquinas" | "fluxo" | "tempos" | "
 export const LIST_KEYS: ListKey[] = ["etapas", "modelos", "maquinas", "fluxo", "tempos", "setups"];
 export const LIST_LABEL: Record<ListKey, string> = {
   etapas: "Etapas",
-  modelos: "Modelos",
+  modelos: "Famílias",
   maquinas: "Máquinas",
   fluxo: "Fluxo",
   tempos: "Tempos de ciclo",
@@ -518,7 +518,7 @@ export function scenarioFromRows(rows: ListRows, settings: Settings): Scenario {
   }));
   const models = unique("modelos").map((r) => ({
     id: rowKey("modelos", r),
-    name: text(r, "Title") || "Modelo",
+    name: text(r, "Title") || "Família",
     active: boolOf(r, "Ativo") ?? true,
     kind: boolOf(r, "Continuo") ? ("continuo" as const) : ("campanha" as const),
     campaign: Math.max(0, numberOf(r, "Campanha") ?? 0),
@@ -584,7 +584,7 @@ export function scenarioToRows(sc: Scenario, key = ""): Record<ListKey, Map<stri
   );
   sc.models.forEach((m, i) =>
     out.modelos.set(m.id, {
-      Title: m.name.trim() || "Modelo",
+      Title: m.name.trim() || "Família",
       ChaveDimensionamento: key,
       Chave: m.id,
       Ordem: i,

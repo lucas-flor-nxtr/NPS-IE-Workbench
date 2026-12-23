@@ -379,7 +379,7 @@ export function VideoStudy({ editable, operators, models, stations, options, reg
                 </NativeSelect>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="vs-model" className="text-xs">Model</Label>
+                <Label htmlFor="vs-model" className="text-xs">Family</Label>
                 <NativeSelect id="vs-model" value={model} className="w-40" onChange={(e) => setModel(e.target.value)}>
                   {models.map((m) => (
                     <NativeSelectOption key={m} value={m}>
@@ -401,7 +401,7 @@ export function VideoStudy({ editable, operators, models, stations, options, reg
             </div>
           </div>
           {!editable && <p className="text-xs text-muted-foreground">This scenario is read-only, so elements cannot be added.</p>}
-          {editable && !models.length && <p className="text-xs text-muted-foreground">Add a model to the scenario first, so the times have somewhere to go.</p>}
+          {editable && !models.length && <p className="text-xs text-muted-foreground">Add a family to the scenario first, so the times have somewhere to go.</p>}
         </div>
       )}
     </section>

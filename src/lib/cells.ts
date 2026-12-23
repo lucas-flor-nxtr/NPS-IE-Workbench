@@ -1,4 +1,4 @@
-// Um estudo pode envolver várias células e linhas. Ficam na mesma coluna "Celula" do SharePoint,
+// Um estudo pode envolver várias células. Ficam na mesma coluna "Celula" do SharePoint,
 // separadas por vírgula; um estudo antigo, com um só nome, continua valendo.
 export const splitCells = (s: string): string[] =>
   s

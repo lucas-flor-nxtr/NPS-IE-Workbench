@@ -16,7 +16,7 @@ export function recommendFlow(sc: Scenario, fa: FlowAnalysis): Recommendation[] 
       target: { kind: "sistema" },
       title: "Falta demanda diária",
       why: `Sem demanda, ${join(fa.missingDemand.map(name))} fica fora do cálculo e seus buffers não são dimensionados.`,
-      actions: ["Informe a demanda diária na aba Modelos."],
+      actions: ["Informe a demanda diária na aba Famílias."],
     });
 
   for (const p of Object.values(fa.machines)) {
@@ -38,10 +38,10 @@ export function recommendFlow(sc: Scenario, fa: FlowAnalysis): Recommendation[] 
         priority: "alta",
         target: { kind: "machine", id: p.id },
         title: `${p.name} não atende a demanda`,
-        why: `${why} Faltam ${fmtH(p.extraNeededH)}/dia. Os buffers dos modelos que passam por ela não são dimensionados até isso ser resolvido.`,
+        why: `${why} Faltam ${fmtH(p.extraNeededH)}/dia. Os buffers das famílias que passam por ela não são dimensionados até isso ser resolvido.`,
         actions: [
           ...(p.cyclic
-            ? ["Reduza o tempo de troca (SMED) ou mova modelos para outra máquina."]
+            ? ["Reduza o tempo de troca (SMED) ou mova famílias para outra máquina."]
             : [`Se a máquina puder rodar em pausas (almoço, café, janta), informe as horas extras disponíveis na aba Máquinas e CT: são necessárias pelo menos ${fmtH(p.extraNeededH + p.extraAvailH)}/dia.`]),
           "Revise CT e OEE com a produção, ou reduza a carga da máquina.",
         ],
@@ -86,7 +86,7 @@ export function recommendFlow(sc: Scenario, fa: FlowAnalysis): Recommendation[] 
       priority: "media",
       target: { kind: "machine", id },
       title: `A ${p.name} define o ciclo de ${fmtH(fa.cycleH)}`,
-      why: `Com ${fmtPct(p.util)} de carga, a folga da ${p.name} só paga as trocas de uma rodada (${fmt0(p.setupPerCycleMin)} min) a cada ${fmtH(fa.cycleH)}. Os lotes de todos os modelos com troca são a demanda desse intervalo.`,
+      why: `Com ${fmtPct(p.util)} de carga, a folga da ${p.name} só paga as trocas de uma rodada (${fmt0(p.setupPerCycleMin)} min) a cada ${fmtH(fa.cycleH)}. Os lotes de todas as famílias com troca são a demanda desse intervalo.`,
       actions: [
         half.feasible && half.cycleH < fa.cycleH - 1e-6
           ? `Reduzir as trocas da ${p.name} pela metade baixaria o ciclo para ${fmtH(half.cycleH)} e a capacidade total de supermercado de ${fmt0(fa.totals.capacityPcs)} para ${fmt0(half.totals.capacityPcs)} pcs.`
@@ -100,7 +100,7 @@ export function recommendFlow(sc: Scenario, fa: FlowAnalysis): Recommendation[] 
       priority: "baixa",
       target: { kind: "machine", id: f.machineId },
       title: `${name(f.modelId)} é contínuo, mas roda em lotes na ${fa.machines[f.machineId].name}`,
-      why: `A ${fa.machines[f.machineId].name} troca entre modelos, então o ${name(f.modelId)} sai em lotes de ${fmt0(fa.lots[f.modelId] ?? 0)} pcs.`,
+      why: `A ${fa.machines[f.machineId].name} troca entre famílias, então o ${name(f.modelId)} sai em lotes de ${fmt0(fa.lots[f.modelId] ?? 0)} pcs.`,
       actions: ["Para rodar contínuo, dedique uma estação ou máquina a ele."],
     });
   const order = { alta: 0, media: 1, baixa: 2 } as const;

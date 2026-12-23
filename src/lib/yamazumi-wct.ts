@@ -87,6 +87,54 @@ export function machineBalance(els: ViewElement[], operators: Operator[]): Machi
   return { machines, rows, max: rows.reduce((m, r) => Math.max(m, r.total), 0) };
 }
 
+export interface MachineOccupancyRow {
+  /** máquina/estação; "" = elementos de máquina sem nome */
+  machine: string;
+  /** tempo de máquina por ciclo (soma dos elementos Machine) */
+  seconds: number;
+  /** seconds ÷ takt (1 = 100%); null sem takt */
+  share: number | null;
+  /** takt − seconds; negativo = a máquina não fecha o takt */
+  idle: number | null;
+}
+/** Quanto do takt cada máquina/estação fica rodando (só elementos de máquina), da mais ocupada para a menos. */
+export function machineOccupancy(els: ViewElement[], takt: number): MachineOccupancyRow[] {
+  const by = new Map<string, number>();
+  for (const e of els) {
+    if (e.activityType !== "MACHINE") continue;
+    const s = safeSeconds(e.seconds);
+    if (s <= 0) continue;
+    const m = (e.machine ?? "").trim();
+    by.set(m, (by.get(m) ?? 0) + s);
+  }
+  return [...by.entries()]
+    .map(([machine, seconds]) => ({ machine, seconds, share: takt > 0 ? seconds / takt : null, idle: takt > 0 ? takt - seconds : null }))
+    .sort((a, b) => b.seconds - a.seconds);
+}
+
+export interface WctLosses {
+  walk: number;
+  wait: number;
+  /** walk + wait */
+  total: number;
+  /** soma dos ciclos dos operadores (manual + walk + wait) */
+  cycles: number;
+  /** total ÷ cycles; null sem tempo */
+  share: number | null;
+}
+/** Caminhada e espera (perdas) somadas de todos os operadores, em segundos e em % dos ciclos. */
+export function wctLosses(results: WctResult[]): WctLosses {
+  let walk = 0;
+  let wait = 0;
+  let cycles = 0;
+  for (const r of results) {
+    walk += r.walk;
+    wait += r.wait;
+    cycles += r.cycle;
+  }
+  return { walk, wait, total: walk + wait, cycles, share: cycles > 0 ? (walk + wait) / cycles : null };
+}
+
 export function wctForOperator(els: ViewElement[], operators: Operator[], operatorId: string, targetCt: number | null): WctResult {
   const maxCycle = operators.reduce((m, o) => Math.max(m, operatorTotal(els, o.id)), 0);
   const taktFromTarget = !!targetCt && targetCt > 0;

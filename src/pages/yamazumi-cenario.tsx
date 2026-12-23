@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Cog, Download, Upload, Eye, Lightbulb, Lock, RotateCcw, Wand2, Layers3, Plus, Redo2, Save, Trash2, Undo2, UserMinus, UserPlus } from "lucide-react";
+import { ArrowLeft, Archive, CircleCheck, Cog, Copy, Download, GitBranchPlus, Upload, Eye, Lightbulb, Lock, RotateCcw, SendHorizontal, Wand2, Layers3, Plus, Redo2, Save, Trash2, Undo2, UserMinus, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WctPanel, type WctEdit } from "@/pages/yamazumi-wct";
 import { VideoStudy, type CapturedItem } from "@/pages/yamazumi-video";
 import { CSV_TEMPLATE, IMPORT_ERROR_TEXT, importElements } from "@/lib/yamazumi-import";
+import { buildFromWct, parseWctFile, WCT_ERROR_TEXT } from "@/lib/wct-excel-import";
+import { XlsxError } from "@/lib/xlsx-read";
+import { LANG } from "@/lib/lang";
+import { PendingStationsBanner, PendingStationsDialog } from "@/pages/yamazumi-stations";
+import { applyStationNames, pendingStations } from "@/lib/wct-stations";
+import { downloadWctTemplate } from "@/lib/wct-template";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ConnectorErrorState, LoadingState } from "@/components/states";
@@ -31,6 +37,7 @@ import {
   analyzeScenario,
   machineBlocks,
   moveElement,
+  NOTE_MAX,
   PROBLEM_TEXT,
   stackBlocks,
   uid,
@@ -41,7 +48,12 @@ import {
   type YamazumiData,
   recommend,
 } from "@/lib/yamazumi-domain";
-import { deleteYScenario, saveYScenario, useYScenario, yKey, yListKey, type YScenario } from "@/lib/yamazumi-store";
+import { deleteYScenario, newYKey, saveYScenario, useYScenario, useYScenarios, yKey, yListKey, type YScenario, type YStatus } from "@/lib/yamazumi-store";
+import { ComparePanel } from "@/pages/yamazumi-compare";
+import { NewScenario } from "@/pages/yamazumi-new";
+import { ExportWctExcelButton } from "@/pages/yamazumi-wct-export";
+import { PdfButton, PrintHeader, PrintStyles } from "@/components/print-pdf";
+import { compareData, defaultBase, makeRevision, nextRevision, siblings } from "@/lib/yamazumi-revisions";
 import { fmtPct, fmtS, Y_STATUS } from "@/lib/yamazumi-format";
 
 const CAT_STYLE: Record<ValueCategory, { bg: string; label: string }> = {
@@ -50,7 +62,7 @@ const CAT_STYLE: Record<ValueCategory, { bg: string; label: string }> = {
   NVA: { bg: "bg-primary text-white", label: "NVA — waste" },
 };
 const ACT_LABEL: Record<ActivityType, string> = { MANUAL: "Manual", MACHINE: "Machine", WALK: "Walk", WAIT: "Wait" };
-const MODE_LABEL: Record<ModelMode, string> = { SINGLE: "Single model", OVERLAY: "Several models (overlay)", WEIGHTED_MIX: "Weighted mix" };
+const MODE_LABEL: Record<ModelMode, string> = { SINGLE: "Single family", OVERLAY: "Several families (overlay)", WEIGHTED_MIX: "Weighted mix" };
 const REC_TONE = { critical: "border-l-primary", warning: "border-l-amber-500", info: "border-l-sky-500", ok: "border-l-emerald-500" } as const;
 const CHART_H = 340;
 
@@ -80,7 +92,16 @@ function Editor({ initial }: { initial: YScenario }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overOp, setOverOp] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const editable = canEdit(me.data, s.plant) && s.status === "rascunho";
+  // motivo da revisão: vai no JSON do cenário; não entra no desfazer (senão cada tecla ocuparia um passo)
+  const setNote = (v: string) =>
+    setS((x) => {
+      const d = { ...x.data };
+      if (v.trim()) d.note = v.slice(0, NOTE_MAX);
+      else delete d.note;
+      return { ...x, data: d };
+    });
   const by = me.data?.name || me.data?.email || "";
   const dirty = JSON.stringify(s) !== JSON.stringify(initial);
   const setUnsaved = useAppStore((x) => x.setUnsaved);
@@ -99,14 +120,14 @@ function Editor({ initial }: { initial: YScenario }) {
   const newMachines: string[] = [];
   for (const e of s.data.elements) {
     const n = (e.machine ?? "").trim();
-    // Nomes de demonstração (DEMO…) nunca vão para os Cadastros.
-    if (n && !isDemo(n) && !allMachines.some((m) => sameName(m.name, n)) && !newMachines.some((x) => sameName(x, n))) newMachines.push(n);
+    // Nomes de demonstração (DEMO…) e estações provisórias do Excel (pendentes) nunca vão para os Cadastros.
+    if (n && !e.machinePending && !isDemo(n) && !allMachines.some((m) => sameName(m.name, n)) && !newMachines.some((x) => sameName(x, n))) newMachines.push(n);
   }
   const machineParent = splitCells(s.cell)[0] ?? "";
   // Lista de escolha: só as máquinas da(s) célula(s) do cenário (Cadastros) e, depois, nomes novos usados neste cenário.
   const scenarioCells = splitCells(s.cell);
   const catalogNames = machines.filter((m) => !scenarioCells.length || scenarioCells.some((c) => sameName(m.parent, c))).map((m) => m.name);
-  const usedNames = [...new Set(s.data.elements.map((e) => (e.machine ?? "").trim()).filter(Boolean))];
+  const usedNames = [...new Set(s.data.elements.filter((e) => !e.machinePending).map((e) => (e.machine ?? "").trim()).filter(Boolean))];
   const seenNames = useSeenNames(usedNames);
   // Nomes usados neste cenário (ou que já foram usados nesta tela) e que não estão na célula ficam na lista.
   const machineOptions = [...catalogNames];
@@ -133,9 +154,83 @@ function Editor({ initial }: { initial: YScenario }) {
     setS((x) => ({ ...x, data: { ...x.data, elements: moveElement(x.data.elements, id, operatorId, beforeId) } }));
   };
   const recs = useMemo(() => recommend(s.data, s.targetCt), [s.data, s.targetCt]);
-  const canReopen = canApprove(me.data, s.plant) && s.status !== "rascunho" && !!s.id;
+  // Revisões (mesma linhagem) e mudança de status. Aprovar exige líder da planta ou admin; o servidor também confere.
+  const allScenarios = useYScenarios(s.plant);
+  const sibs = siblings(allScenarios.data ?? [], s);
+  // revisão escolhida na aba Comparar (padrão: a anterior); também serve de "fantasma" na WCT
+  const [baseKey, setBaseKey] = useState("");
+  const quickBase = sibs.find((x) => x.key === baseKey) ?? defaultBase(sibs, s.revision);
+  const compareBase = quickBase;
+  const quick = useMemo(() => (quickBase ? compareData({ data: quickBase.data, targetCt: quickBase.targetCt }, { data: s.data, targetCt: s.targetCt }).metrics[0] : null), [quickBase, s.data, s.targetCt]);
+  const canRevise = canEdit(me.data, s.plant) && !!s.id && !(editable && dirty);
+  const canReopen = canEdit(me.data, s.plant) && s.status !== "rascunho" && !!s.id && (canApprove(me.data, s.plant) || s.status === "revisao");
+  const canApproveNow = canApprove(me.data, s.plant) && s.status === "revisao" && !!s.id;
+  const canObsolete = canApprove(me.data, s.plant) && s.status === "aprovado" && !!s.id;
+  const afterSave = async (next: YScenario) => {
+    void qc.invalidateQueries({ queryKey: yListKey(s.plant) });
+    await qc.invalidateQueries({ queryKey: yKey(s.key) });
+    setS(next);
+  };
+  const newRevision = async () => {
+    const all = allScenarios.data ?? [];
+    const ok = await confirm({
+      title: `Create Rev. ${nextRevision(all, s)}?`,
+      description: dirty && !editable
+        ? "A new Draft revision is created from what is on the screen, including the simulated changes. This revision stays as it is, so you can compare them."
+        : "A new Draft revision is created as a copy of this one. This revision stays as it is, so you can compare them.",
+      confirmLabel: "Create revision",
+    });
+    if (!ok) return;
+    try {
+      const rev = makeRevision(s, all, newYKey(), by);
+      await saveYScenario(rev, by);
+      void qc.invalidateQueries({ queryKey: yListKey(s.plant) });
+      toast.success(`Rev. ${rev.revision} created as a Draft.`);
+      navigate(`/yamazumi/${rev.key}`);
+    } catch {
+      toast.error("Could not save in SharePoint. Try again.");
+    }
+  };
+  const changeStatus = async (status: YStatus, base: YScenario, ask: { title: string; description: string; confirmLabel: string }, done: string, obsoleteOthers = false) => {
+    const ok = await confirm(ask);
+    if (!ok) return;
+    try {
+      const next = { ...base, status };
+      await saveYScenario(next, by);
+      if (obsoleteOthers) for (const o of sibs.filter((x) => x.status === "aprovado")) await saveYScenario({ ...o, status: "obsoleto" }, by);
+      toast.success(done);
+      await afterSave(next);
+    } catch {
+      toast.error("Could not save in SharePoint. Try again.");
+    }
+  };
+  const sendForReview = () =>
+    changeStatus("revisao", s, { title: "Send for review?", description: "The scenario is saved and locked until it is approved or sent back to Draft.", confirmLabel: "Send for review" }, "Scenario sent for review.");
+  const approve = () => {
+    const others = sibs.some((x) => x.status === "aprovado");
+    return changeStatus(
+      "aprovado",
+      initial,
+      {
+        title: `Approve Rev. ${s.revision}?`,
+        description: others ? "This becomes the current version. Earlier approved revisions of this scenario become Obsolete." : "This locks the scenario. Only a plant lead or an admin can send it back to Draft.",
+        confirmLabel: "Approve",
+      },
+      others ? "Approved. Earlier approved revisions are now Obsolete." : "Scenario approved.",
+      others,
+    );
+  };
+  const markObsolete = () =>
+    changeStatus("obsoleto", initial, { title: "Mark as Obsolete?", description: "The scenario stays visible but is no longer the version in use.", confirmLabel: "Mark as Obsolete" }, "Scenario marked as Obsolete.");
   const reopen = async () => {
-    const ok = await confirm({ title: "Back to Draft?", description: "The scenario becomes editable again. Simulated changes on screen are discarded.", confirmLabel: "Back to Draft" });
+    const ok = await confirm({
+      title: "Back to Draft?",
+      description:
+        s.status === "aprovado"
+          ? "The scenario becomes editable again and this approved version will change. To keep it as it is, cancel and use New revision. Simulated changes on screen are discarded."
+          : "The scenario becomes editable again. Simulated changes on screen are discarded.",
+      confirmLabel: "Back to Draft",
+    });
     if (!ok) return;
     try {
       const next = { ...initial, status: "rascunho" as const };
@@ -152,7 +247,7 @@ function Editor({ initial }: { initial: YScenario }) {
     ? null
     : !canEdit(me.data, s.plant)
       ? "You have view access to this plant, so you can simulate (drag blocks, change operators) but nothing is saved."
-      : `This scenario is ${Y_STATUS[s.status].label}, so it is read-only. You can simulate changes, but nothing is saved.${canReopen ? " Use Back to Draft to edit it." : " Ask the plant lead or an admin to move it back to Draft."}`;
+      : `This scenario is ${Y_STATUS[s.status].label}, so it is read-only. You can simulate changes, but nothing is saved.${canReopen ? " Use New revision to improve it and keep this one, or Back to Draft to edit this one." : " Use New revision to improve it and keep this one, or ask the plant lead or an admin to move it back to Draft."}`;
   const undo = () => {
     const prev = past.at(-1);
     if (!prev) return;
@@ -240,8 +335,10 @@ function Editor({ initial }: { initial: YScenario }) {
         if (p.activityType) el.activityType = p.activityType;
         if (p.valueCategory) el.valueCategory = p.valueCategory;
         if (p.machine !== undefined) {
+          const before = el.machine ?? "";
           if (p.machine.trim()) el.machine = p.machine;
           else delete el.machine;
+          if (p.machine !== before) delete el.machinePending;
         }
         if (p.seconds !== undefined && view && s.data.modelMode !== "WEIGHTED_MIX") {
           if (p.seconds == null) delete el.times[view.key];
@@ -271,6 +368,7 @@ function Editor({ initial }: { initial: YScenario }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (/\.(xlsx|xlsm)$/i.test(file.name)) return void (await importWct(file));
     const r = importElements(await file.text(), s.data);
     if (r.error) return void toast.error(IMPORT_ERROR_TEXT[r.error]);
     setData((d) => {
@@ -280,6 +378,26 @@ function Editor({ initial }: { initial: YScenario }) {
     });
     toast.success(`${r.elements.length} element(s) imported. Review them and click Save.`);
   };
+  // Importar o WCT da tabela Excel da Nexteer: entra no fim, no primeiro modelo do cenário; as estações ficam pendentes.
+  const importWct = async (file: File) => {
+    const model = s.data.models.find((m) => m.model.trim())?.model ?? "";
+    try {
+      const parsed = (await parseWctFile(await file.arrayBuffer())).sheets[0];
+      if (!parsed) return void toast.error(WCT_ERROR_TEXT.NO_ROWS);
+      const r = buildFromWct(parsed, model, LANG === "pt" ? "Estação" : "Station", s.data);
+      if (r.error) return void toast.error(r.error === "NO_MODEL" ? IMPORT_ERROR_TEXT.NO_MODEL : WCT_ERROR_TEXT[r.error]);
+      setData((d) => {
+        d.operators.push(...r.operators);
+        d.elements.push(...r.elements);
+        return d;
+      });
+      toast.success(`${r.elements.length} element(s) imported. Review them and click Save.`);
+      if (r.stations.length) toast.info(`${r.stations.length} temporary station(s): use Define machines to choose the right machine.`);
+    } catch (err) {
+      toast.error(WCT_ERROR_TEXT[err instanceof XlsxError ? err.code : "BROKEN"]);
+    }
+  };
+  const [definingStations, setDefiningStations] = useState(false);
   const downloadTemplate = () => {
     const url = URL.createObjectURL(new Blob(["\uFEFF" + CSV_TEMPLATE], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -303,6 +421,7 @@ function Editor({ initial }: { initial: YScenario }) {
         valueCategory: "VA",
         activityType: "MACHINE",
         ...(src.machine ? { machine: src.machine } : {}),
+        ...(src.machine && src.machinePending ? { machinePending: true } : {}),
         times: {},
       });
       return d;
@@ -338,9 +457,11 @@ function Editor({ initial }: { initial: YScenario }) {
           <option key={m.id} value={m.name} />
         ))}
       </datalist>
+      <PrintStyles />
+      <PrintHeader title={`${s.name || "Untitled"} · Rev. ${s.revision}`} lines={[`Plant ${plantLabel(s.plant)}`, Y_STATUS[s.status].label, tab === "compare" ? "Compare" : tab === "wct" ? "WCT" : "Yamazumi"]} raw={[s.cell]} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <Link to="/yamazumi" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <Link to="/yamazumi" data-print-hide className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-4" aria-hidden="true" /> Yamazumi
           </Link>
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
@@ -354,18 +475,55 @@ function Editor({ initial }: { initial: YScenario }) {
                 <Eye className="size-3" aria-hidden="true" /> Simulation — nothing is saved
               </Badge>
             )}
+            {quick && quickBase && quick.delta !== null && (
+              <button
+                type="button"
+                onClick={() => setTab("compare")}
+                title="Open the comparison between revisions"
+                className={cn(
+                  "rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-ring",
+                  Math.abs(quick.delta) < 0.05 ? "text-muted-foreground" : quick.delta < 0 ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-red-300 bg-red-50 text-red-700",
+                )}
+              >
+                {`vs Rev. ${quickBase.revision} · CT ${Math.abs(quick.delta) < 0.05 ? "0.0 s" : `${quick.delta < 0 ? "−" : "+"}${Math.abs(quick.delta).toFixed(1)} s`}`}
+              </button>
+            )}
           </h1>
           <p className="text-sm text-muted-foreground" data-no-translate-en>
             {`Plant ${plantLabel(s.plant)} · ${s.cell}`}
           </p>
+          {editable ? (
+            <Input aria-label="Revision note" placeholder="Why this revision? (optional)" maxLength={NOTE_MAX} value={s.data.note ?? ""} onChange={(e) => setNote(e.target.value)} className="mt-1 h-8 w-full max-w-xl text-sm" data-print-hide />
+          ) : null}
+          {s.data.note ? (
+            <p className={cn("text-sm text-muted-foreground italic", editable && "hidden print:block")} data-no-translate>
+              {s.data.note}
+            </p>
+          ) : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" data-print-hide>
           <Button variant="outline" size="sm" onClick={undo} disabled={!past.length} aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)">
             <Undo2 aria-hidden="true" />
           </Button>
           <Button variant="outline" size="sm" onClick={redo} disabled={!future.length} aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)">
             <Redo2 aria-hidden="true" />
           </Button>
+          {canEdit(me.data, s.plant) && !!s.id && (
+            <Button variant="outline" size="sm" disabled={!canRevise} onClick={() => void newRevision()} title={canRevise ? undefined : "Save your changes first."}>
+              <GitBranchPlus aria-hidden="true" /> New revision
+            </Button>
+          )}
+          {canEdit(me.data, s.plant) && !!s.id && (
+            <Button variant="outline" size="sm" onClick={() => setDuplicating(true)} title="Create a new, independent scenario based on this one (the saved version).">
+              <Copy aria-hidden="true" /> Duplicate
+            </Button>
+          )}
+          <PdfButton />
+          {editable && s.id && (
+            <Button variant="outline" size="sm" disabled={saving || dirty} onClick={() => void sendForReview()} title={dirty ? "Save your changes first." : undefined}>
+              <SendHorizontal aria-hidden="true" /> Send for review
+            </Button>
+          )}
           {editable && s.id && (
             <Button variant="outline" onClick={() => void remove()}>
               <Trash2 aria-hidden="true" /> Delete
@@ -386,16 +544,42 @@ function Editor({ initial }: { initial: YScenario }) {
       </div>
 
       {readOnlyReason && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <div role="status" data-print-hide className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="flex items-center gap-2">
             <Lock className="size-4 shrink-0" aria-hidden="true" /> {readOnlyReason}
           </p>
-          {canReopen && (
-            <Button size="sm" variant="outline" onClick={() => void reopen()}>
-              <RotateCcw aria-hidden="true" /> Back to Draft
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {canApproveNow && (
+              <Button size="sm" onClick={() => void approve()}>
+                <CircleCheck aria-hidden="true" /> Approve
+              </Button>
+            )}
+            {canObsolete && (
+              <Button size="sm" variant="outline" onClick={() => void markObsolete()}>
+                <Archive aria-hidden="true" /> Mark as Obsolete
+              </Button>
+            )}
+            {canReopen && (
+              <Button size="sm" variant="outline" onClick={() => void reopen()}>
+                <RotateCcw aria-hidden="true" /> Back to Draft
+              </Button>
+            )}
+          </div>
         </div>
+      )}
+
+      {editable && <PendingStationsBanner stations={pendingStations(s.data, modelNames[0] ?? null)} canDefine onOpen={() => setDefiningStations(true)} />}
+      {definingStations && (
+        <PendingStationsDialog
+          stations={pendingStations(s.data, modelNames[0] ?? null)}
+          options={machineOptions}
+          onClose={() => setDefiningStations(false)}
+          onApply={(chosen) => {
+            setData((d) => applyStationNames(d, chosen));
+            setDefiningStations(false);
+            toast.success("Machines defined. Review them and click Save.");
+          }}
+        />
       )}
 
       {editable && newMachines.length > 0 && (
@@ -418,17 +602,20 @@ function Editor({ initial }: { initial: YScenario }) {
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
         {kpi("Scenario CT", fmtS(result.ct?.ctSeconds), result.views.length > 1 && result.ct ? `Defined by ${result.views[result.ct.viewIndex].label}` : undefined)}
         {kpi("Bottleneck", bnLabel ?? "—", a?.bottleneck ? fmtS(a.bottleneck.ctSeconds) : undefined)}
         {kpi("Work content", fmtS(a?.totalContent), `${s.data.operators.length} operators`)}
         {kpi("Balance efficiency", fmtPct(a?.efficiency), a?.loss != null ? `Loss ${fmtPct(a.loss)}` : undefined)}
         {kpi("Value added", fmtPct(a?.valueAddedShare))}
+        {kpi("Target CT", s.targetCt ? fmtS(s.targetCt) : "—", a?.reduction ? (a.reduction.meetsTarget ? "Target met" : "Target not met") : undefined, a?.reduction ? (a.reduction.meetsTarget ? "text-emerald-700" : "text-primary") : undefined)}
         {kpi(
-          "Target CT",
-          s.targetCt ? fmtS(s.targetCt) : "—",
-          a?.reduction ? `Min. ${a.reduction.minOperators} operators · ${a.reduction.opportunity ? `−${a.reduction.opportunity} possible` : "no reduction"}` : "Set a target to see the minimum",
-          a?.reduction ? (a.reduction.meetsTarget ? "text-emerald-700" : "text-primary") : undefined,
+          "Minimum operators",
+          a?.reduction ? String(a.reduction.minOperators) : "—",
+          a?.reduction
+            ? `Today ${s.data.operators.length} · ${a.reduction.opportunity ? `−${a.reduction.opportunity} possible` : a.reduction.minOperators > s.data.operators.length ? `+${a.reduction.minOperators - s.data.operators.length} needed` : "no reduction"}`
+            : "Set a target to see the minimum",
+          a?.reduction && a.reduction.opportunity > 0 ? "text-emerald-700" : a?.reduction && a.reduction.minOperators > s.data.operators.length ? "text-primary" : undefined,
         )}
       </div>
 
@@ -437,12 +624,29 @@ function Editor({ initial }: { initial: YScenario }) {
         <TabsTrigger value="yamazumi">Yamazumi</TabsTrigger>
         <TabsTrigger value="wct">WCT</TabsTrigger>
         <TabsTrigger value="video">Video</TabsTrigger>
+        <TabsTrigger value="compare">Compare</TabsTrigger>
       </TabsList>
+      <TabsContent value="compare">
+        <ComparePanel current={s} others={sibs} dirty={dirty} baseKey={baseKey} onBaseChange={setBaseKey} />
+      </TabsContent>
       <TabsContent value="video">
         <VideoStudy editable={editable} operators={s.data.operators} models={modelNames} stations={catalogNames} options={machineOptions} registered={allMachines.map((m) => m.name)} onAdd={addFromVideo} />
       </TabsContent>
       <TabsContent value="wct">
-        <WctPanel edit={wctEdit} title={s.name} cell={s.cell} views={result.views} operators={s.data.operators} targetCt={s.targetCt} viewIdx={viewIdx} setViewIdx={setViewIdx} />
+        <div className="mb-3 flex justify-end" data-print-hide>
+          <ExportWctExcelButton scenario={s} />
+        </div>
+        <WctPanel
+          edit={wctEdit}
+          title={s.name}
+          cell={s.cell}
+          views={result.views}
+          operators={s.data.operators}
+          targetCt={s.targetCt}
+          viewIdx={viewIdx}
+          setViewIdx={setViewIdx}
+          ghost={compareBase && (baseKey || compareBase.revision < s.revision) ? { label: `Rev. ${compareBase.revision}`, data: compareBase.data, targetCt: compareBase.targetCt } : null}
+        />
       </TabsContent>
       <TabsContent value="yamazumi" className="flex flex-col gap-5">
       <section className="rounded-xl border bg-card p-4 shadow-sm" aria-label="Yamazumi chart" tabIndex={-1} {...chartScope.bindings}>
@@ -450,7 +654,7 @@ function Editor({ initial }: { initial: YScenario }) {
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="font-semibold">Yamazumi chart</h2>
             {result.views.length > 1 && (
-              <NativeSelect aria-label="Model shown" value={String(viewIdx)} onChange={(e) => setViewIdx(Number(e.target.value))} className="w-44">
+              <NativeSelect aria-label="Family shown" value={String(viewIdx)} onChange={(e) => setViewIdx(Number(e.target.value))} className="w-44">
                 {result.views.map((v, i) => (
                   <NativeSelectOption key={v.key} value={String(i)}>
                     {v.label}
@@ -474,7 +678,7 @@ function Editor({ initial }: { initial: YScenario }) {
           </ul>
         </div>
         {!view ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">Add models and work elements to see the chart.</p>
+          <p className="py-10 text-center text-sm text-muted-foreground">Add families and work elements to see the chart.</p>
         ) : (
           <>
             <p className="mb-2 text-xs text-muted-foreground">Drag a block onto any part of an operator column, or onto another block to place it before it. You can also use the Operator column in the table. Click a block to find it in the table.</p>
@@ -498,7 +702,7 @@ function Editor({ initial }: { initial: YScenario }) {
                   return (
                     <div
                       key={o.id}
-                      className={cn("flex h-full flex-col items-center justify-end rounded-t-md px-1", dragId && "bg-neutral-50", overOp === o.id && "bg-primary/10 outline-2 outline-dashed outline-primary/50")}
+                      className={cn("relative flex h-full flex-col items-center justify-end rounded-t-md px-1", dragId && "bg-neutral-50", overOp === o.id && "bg-primary/10 outline-2 outline-dashed outline-primary/50")}
                       onDragOver={(e) => {
                         e.preventDefault();
                         if (overOp !== o.id) setOverOp(o.id);
@@ -508,7 +712,23 @@ function Editor({ initial }: { initial: YScenario }) {
                       }}
                       onDrop={(e) => drop(e, o.id, null)}
                     >
-                      <span className={cn("mb-1 text-xs font-semibold tabular-nums", isBn && "text-primary")}>{fmtS(cyc)}</span>
+                      {s.targetCt && cyc > 0 && (s.targetCt - cyc) * scale >= 14 ? (
+                        <div className="pointer-events-none absolute left-1 flex flex-col items-center text-red-600" style={{ bottom: cyc * scale, height: (s.targetCt - cyc) * scale }} aria-hidden="true">
+                          <svg width="11" height="7" viewBox="0 0 11 7" className="shrink-0">
+                            <polygon points="0,7 5.5,0 11,7" fill="currentColor" />
+                          </svg>
+                          <div className="w-0 flex-1 border-l-2 border-dashed border-current" />
+                          <svg width="11" height="7" viewBox="0 0 11 7" className="shrink-0">
+                            <polygon points="0,0 5.5,7 11,0" fill="currentColor" />
+                          </svg>
+                        </div>
+                      ) : null}
+                      {s.targetCt && cyc > 0 && (s.targetCt - cyc) * scale >= 46 ? (
+                        <span className="pointer-events-none absolute left-5 w-[4.5rem] whitespace-nowrap rounded bg-card px-1 text-[10px] font-semibold text-red-600 tabular-nums" style={{ bottom: cyc * scale + ((s.targetCt - cyc) * scale) / 2 + 6 }}>
+                          <span>Free</span> <span data-no-translate>{fmtS(s.targetCt - cyc)}</span>
+                        </span>
+                      ) : null}
+                      <span className={cn("mb-1 w-20 self-start text-center text-xs font-semibold tabular-nums", isBn && "text-primary")}>{fmtS(cyc)}</span>
                       <div className="flex items-end gap-1">
                         <div
                           className={cn("flex w-20 flex-col-reverse rounded-t-md outline-offset-2", dragId && "outline-2 outline-dashed outline-neutral-300", isBn && "ring-2 ring-primary/60")}
@@ -566,9 +786,12 @@ function Editor({ initial }: { initial: YScenario }) {
               </div>
               <div className="flex gap-4 pl-12">
                 {s.data.operators.map((o, i) => (
-                  <span key={o.id} className={cn("w-20 pt-1 text-center text-xs font-medium", a?.bottleneck?.index === i && "text-primary")} data-no-translate>
-                    {o.label}
-                  </span>
+                  // mesma largura da coluna acima (pilha 80 + bloco de máquina 28 quando existe + 8 de folga), com o nome centrado sob a pilha
+                  <div key={o.id} className="shrink-0 px-1" style={{ width: machineBlocks(view.elements, o.id).length > 0 ? 116 : 88 }}>
+                    <span className={cn("block w-20 pt-1 text-center text-xs font-medium", a?.bottleneck?.index === i && "text-primary")} data-no-translate>
+                      {o.label}
+                    </span>
+                  </div>
                 ))}
               </div>
             </div>
@@ -627,7 +850,7 @@ function Editor({ initial }: { initial: YScenario }) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="ys-modo">Models</Label>
+              <Label htmlFor="ys-modo">Families</Label>
               <NativeSelect
                 id="ys-modo"
                 value={s.data.modelMode}
@@ -644,11 +867,11 @@ function Editor({ initial }: { initial: YScenario }) {
                 {s.data.models.map((m, i) => (
                   <li key={i} className="flex items-center gap-2">
                     <Input
-                      aria-label={`Model ${i + 1}`}
+                      aria-label={`Family ${i + 1}`}
                       list="y-modelos"
                       autoComplete="off"
                       value={m.model}
-                      placeholder="Model"
+                      placeholder="Family"
                       onChange={(e) => {
                         const old = m.model;
                         const name = e.target.value;
@@ -675,14 +898,14 @@ function Editor({ initial }: { initial: YScenario }) {
                         %
                       </span>
                     )}
-                    <Button variant="ghost" size="sm" aria-label={`Remove model ${m.model}`} onClick={() => setData((d) => (d.models.splice(i, 1), d))}>
+                    <Button variant="ghost" size="sm" aria-label={`Remove family ${m.model}`} onClick={() => setData((d) => (d.models.splice(i, 1), d))}>
                       <Trash2 aria-hidden="true" />
                     </Button>
                   </li>
                 ))}
               </ul>
               <Button variant="outline" size="sm" onClick={() => setData((d) => (d.models.push({ model: "", mixPercent: d.models.length ? 0 : 100 }), d))}>
-                <Plus aria-hidden="true" /> Add model
+                <Plus aria-hidden="true" /> Add family
               </Button>
             </div>
             <div className="space-y-1.5">
@@ -718,12 +941,15 @@ function Editor({ initial }: { initial: YScenario }) {
             <h2 className="font-semibold">Work elements</h2>
             {editable && (
               <div className="flex items-center gap-2">
-                <input ref={fileRef} type="file" accept=".csv,.txt,text/csv" className="sr-only" tabIndex={-1} aria-label="CSV file with work elements" onChange={(e) => void importCsv(e)} />
-                <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} title="Columns: Operator, Element, Type, Category, Machine / Station, Time (or one column per model)">
-                  <Upload aria-hidden="true" /> Import elements (CSV)
+                <input ref={fileRef} type="file" accept=".csv,.txt,text/csv,.xlsx,.xlsm" className="sr-only" tabIndex={-1} aria-label="CSV or WCT Excel file with work elements" onChange={(e) => void importCsv(e)} />
+                <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} title="CSV columns: Operator, Element, Type, Category, Machine / Station, Time (or one column per family). Or the WCT Excel table (.xlsx, .xlsm)">
+                  <Upload aria-hidden="true" /> Import elements (CSV or WCT Excel)
                 </Button>
                 <Button type="button" size="sm" variant="ghost" onClick={downloadTemplate}>
                   <Download aria-hidden="true" /> CSV template
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => void downloadWctTemplate().catch(() => toast.error("Could not download the template. Try again."))}>
+                  <Download aria-hidden="true" /> WCT Excel template
                 </Button>
               <Button
                 size="sm"
@@ -731,8 +957,9 @@ function Editor({ initial }: { initial: YScenario }) {
                   setData((d) => {
                     const id = uid();
                     const opId = d.operators.at(-1)!.id;
-                    const prevMachine = d.elements.filter((x) => x.operatorId === opId).at(-1)?.machine;
-                    d.elements.push({ id, operatorId: opId, name: "", valueCategory: "VA", activityType: "MANUAL", ...(prevMachine ? { machine: prevMachine } : {}), times: {} });
+                    const prevEl = d.elements.filter((x) => x.operatorId === opId).at(-1);
+                    const prevMachine = prevEl?.machine;
+                    d.elements.push({ id, operatorId: opId, name: "", valueCategory: "VA", activityType: "MANUAL", ...(prevMachine ? { machine: prevMachine } : {}), ...(prevMachine && prevEl?.machinePending ? { machinePending: true } : {}), times: {} });
                     setSelected(id);
                     return d;
                   })
@@ -818,6 +1045,7 @@ function Editor({ initial }: { initial: YScenario }) {
                         className="h-8 w-40"
                         onChange={(v) =>
                           setData((d) => {
+                            if (v !== (d.elements[i].machine ?? "")) delete d.elements[i].machinePending;
                             if (v.trim()) d.elements[i].machine = v;
                             else delete d.elements[i].machine;
                             return d;
@@ -861,11 +1089,12 @@ function Editor({ initial }: { initial: YScenario }) {
               </TableBody>
             </Table>
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">Empty time = the element does not apply to that model. Operator time and machine time are separate rows: a Manual row for what the operator does (load, start the machine) and, right after it, a Machine row for the automatic run, with the same machine / station (use the Machine time button). Machine time is shown beside the bar and does not count in the operator cycle.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Empty time = the element does not apply to that family. Operator time and machine time are separate rows: a Manual row for what the operator does (load, start the machine) and, right after it, a Machine row for the automatic run, with the same machine / station (use the Machine time button). Machine time is shown beside the bar and does not count in the operator cycle.</p>
         </section>
       </div>
       </TabsContent>
       </Tabs>
+      {duplicating && <NewScenario plant={s.plant} from={initial.key} onClose={() => setDuplicating(false)} />}
     </div>
   );
 }

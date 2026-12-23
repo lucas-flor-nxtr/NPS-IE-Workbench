@@ -46,6 +46,15 @@ export const TABLES: Record<string, TableDef> = {
     columns: { Title: T, Planta: T, Tipo: "choice", Pai: T, Ativo: B, OEE: N, ChangeoverMin: N, CriadoPorNome: T },
     indexed: ["Planta"],
   },
+  fluxoplanta_048bfb: {
+    table: "FluxoPlanta",
+    label: "FluxoPlanta-048bfb",
+    scope: "plant",
+    // uma linha por ligação desenhada no fluxograma da planta (Master data): célula/máquina de origem (De), destino (Para)
+    // e as famílias que passam por ela (JSON, vazio = todas)
+    columns: { Title: T, Planta: T, De: T, Para: T, Familias: L, CriadoPorNome: T },
+    indexed: ["Planta"],
+  },
   dimensionamentos_048bfb: {
     table: "Dimensionamentos",
     label: "Dimensionamentos-048bfb",

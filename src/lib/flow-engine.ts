@@ -576,13 +576,13 @@ export function analyzeFlow(sc: Scenario, opts: { setupFactor?: Record<string, n
     };
     buffers.push(b);
     if (!complete.has(p.model)) {
-      b.note = "Falta tempo de ciclo em alguma máquina do roteiro deste modelo.";
+      b.note = "Falta tempo de ciclo em alguma máquina do roteiro desta família.";
       continue;
     }
     if (infeasibleModels.has(p.model)) {
       b.status = "inviavel";
       const who = Object.values(machines).filter((x) => x.status === "inviavel" && x.members.includes(p.model)).map((x) => x.name);
-      b.note = `Não dimensionado: ${who.join(", ")} não tem capacidade para a demanda deste modelo.`;
+      b.note = `Não dimensionado: ${who.join(", ")} não tem capacidade para a demanda desta família.`;
       continue;
     }
     const inSegs = U.segs.filter((x) => x.model === p.model);

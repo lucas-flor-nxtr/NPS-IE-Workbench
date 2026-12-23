@@ -25,6 +25,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Continuation } from "@/components/paged-list";
 import { ConnectorErrorState, EmptyState, LoadingState } from "@/components/states";
 import { useConfirm } from "@/hooks/use-confirm";
+import { FlowChart } from "@/pages/dimensionamento-flowchart";
+import { parseWipSeed } from "@/lib/plant-flow-graph";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import {
@@ -172,9 +174,16 @@ function DictionaryLists({ plant }: { plant: string }) {
           ))}
         </datalist>
       ))}
+      <datalist id="dic-unidade">
+        {(dict.data ?? [])
+          .filter((i) => (i.kind === "maquina" || i.kind === "celula") && i.active)
+          .map((i) => (
+            <option key={i.id} value={i.name} label={i.kind === "celula" ? "célula" : "máquina"} />
+          ))}
+      </datalist>
       <datalist id="dic-celula-linha">
         {(dict.data ?? [])
-          .filter((i) => (i.kind === "celula" || i.kind === "linha") && i.active)
+          .filter((i) => i.kind === "celula" && i.active)
           .map((i) => (
             <option key={i.id} value={i.name} />
           ))}
@@ -183,7 +192,7 @@ function DictionaryLists({ plant }: { plant: string }) {
   );
 }
 
-/** Células e linhas envolvidas no estudo: várias, escolhidas do Master data ou digitadas. */
+/** Células envolvidas no estudo: várias, escolhidas do Master data ou digitadas. */
 function CellsPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [text, setText] = useState("");
   const list = splitCells(value);
@@ -195,7 +204,7 @@ function CellsPicker({ value, onChange }: { value: string; onChange: (v: string)
   };
   return (
     <div className="flex flex-col gap-1.5 text-sm">
-      <span id="cells-label">Células e linhas envolvidas</span>
+      <span id="cells-label">Células envolvidas</span>
       {list.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-labelledby="cells-label" data-no-translate>
           {list.map((c) => (
@@ -485,7 +494,7 @@ function FlowMap({
         <thead>
           <tr>
             <th scope="col" className="px-1 text-left text-xs font-medium text-muted-foreground">
-              Modelo
+              Família
             </th>
             {sc.stages.map((st, s) => (
               <Fragment key={st.id}>
@@ -608,7 +617,7 @@ function BufferDetail({ sc, fa, b, recs, onBack }: { sc: Scenario; fa: FlowAnaly
     if (!p) return "—";
     if (mode === "continuo") return `${p.name} roda contínua, ${fmt1(fa.demandRate[b.modelId] ?? 0)} pcs/h (ritmo da demanda).`;
     const wt = windowsText(w);
-    return `${p.name} produz o lote de ${fmt0(b.lot ?? 0)} pcs a ${fmt1(rate)} pcs/h${wt ? ` em ${wt}` : ""} e fica o resto do ciclo em outros modelos ou em troca.`;
+    return `${p.name} produz o lote de ${fmt0(b.lot ?? 0)} pcs a ${fmt1(rate)} pcs/h${wt ? ` em ${wt}` : ""} e fica o resto do ciclo em outras famílias ou em troca.`;
   };
   return (
     <div className="space-y-5">
@@ -661,7 +670,7 @@ function BufferDetail({ sc, fa, b, recs, onBack }: { sc: Scenario; fa: FlowAnaly
           {b.curveH > 0 && <TrajectoryChart b={b} cycleH={b.curveH} />}
           {sm && sm.pairs.length > 1 && (
             <p className="text-sm text-muted-foreground">
-              {`No supermercado ${code}, cada modelo reserva o seu espaço: ${fmt0(sm.capacityPcs)} pcs no total (soma dos picos individuais: ${fmt0(sm.sumOfPeaks)}; máximo ao mesmo tempo: ${fmt0(sm.simultaneousPcs)}).`}
+              {`No supermercado ${code}, cada família reserva o seu espaço: ${fmt0(sm.capacityPcs)} pcs no total (soma dos picos individuais: ${fmt0(sm.sumOfPeaks)}; máximo ao mesmo tempo: ${fmt0(sm.simultaneousPcs)}).`}
             </p>
           )}
         </>
@@ -740,12 +749,12 @@ function MachineDetail({ sc, fa, p, recs, onBack }: { sc: Scenario; fa: FlowAnal
       )}
       <section aria-labelledby="mm-title">
         <h3 id="mm-title" className="text-sm font-semibold">
-          Modelos nesta máquina
+          Famílias nesta máquina
         </h3>
         <Table className="mt-1 text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 px-1.5">Modelo</TableHead>
+              <TableHead className="h-8 px-1.5">Família</TableHead>
               <TableHead className="h-8 px-1.5 text-right">CT (s)</TableHead>
               <TableHead className="h-8 px-1.5 text-right">Capac. pcs/h</TableHead>
               <TableHead className="h-8 px-1.5 text-right">Demanda pcs/h</TableHead>
@@ -885,7 +894,7 @@ function InputsEditor({
       let i = d.models.length + 1;
       while (d.models.some((m) => m.id === `m${i}`)) i++;
       const id = `m${i}`;
-      d.models.push({ id, name: `Modelo ${i}`, active: true, kind: "campanha", campaign: 0, demandPerDay: null });
+      d.models.push({ id, name: `Família ${i}`, active: true, kind: "campanha", campaign: 0, demandPerDay: null });
       d.routes[id] = d.stages.map(() => null);
       d.multiples[id] = d.buffers.map(() => null);
     });
@@ -931,7 +940,7 @@ function InputsEditor({
   return (
     <Tabs value={tab} onValueChange={onTabChange} className="gap-3">
       <TabsList className="h-auto flex-wrap">
-        <TabsTrigger value="modelos">Modelos</TabsTrigger>
+        <TabsTrigger value="modelos">Famílias</TabsTrigger>
         <TabsTrigger value="maquinas">Máquinas e CT</TabsTrigger>
         <TabsTrigger value="fluxo">Fluxo</TabsTrigger>
         <TabsTrigger value="contenedores">Contenedores</TabsTrigger>
@@ -943,9 +952,9 @@ function InputsEditor({
         <Table className="w-auto">
           <TableHeader>
             <TableRow>
-              <TableHead className={headCls}>Modelo</TableHead>
+              <TableHead className={headCls}>Família</TableHead>
               <TableHead className={headCls}>Ativo</TableHead>
-              <TableHead className={cn(headCls, "text-right")}>Demanda (pcs/{sc.demandUnit === "semana" ? "semana" : "dia"})</TableHead>
+              <TableHead className={cn(headCls, "text-right")}>{sc.demandUnit === "semana" ? "Demanda (pcs/semana)" : "Demanda (pcs/dia)"}</TableHead>
               <TableHead className={headCls}>
                 <span className="sr-only">Remover</span>
               </TableHead>
@@ -957,7 +966,7 @@ function InputsEditor({
                 <TableCell className={cellCls}>
                   <TextInput
                     key={`${v}-${m.id}-n`}
-                    label={`Nome do modelo ${m.name}`}
+                    label={`Nome da família ${m.name}`}
                     list="dic-modelo"
                     value={m.name}
                     className="w-32"
@@ -992,7 +1001,7 @@ function InputsEditor({
           </TableBody>
         </Table>
         <Button variant="outline" size="sm" onClick={addModel}>
-          <Plus aria-hidden="true" /> Adicionar modelo
+          <Plus aria-hidden="true" /> Adicionar família
         </Button>
       </TabsContent>
 
@@ -1000,7 +1009,7 @@ function InputsEditor({
         <Table className="w-auto">
           <TableHeader>
             <TableRow>
-              <TableHead className={headCls}>Máquina</TableHead>
+              <TableHead className={headCls}>Máquina ou célula</TableHead>
               <TableHead className={cn(headCls, "text-right")}>OEE (%)</TableHead>
               <TableHead className={cn(headCls, "text-right")}>Changeover padrão (min)</TableHead>
               <TableHead className={cn(headCls, "text-center")}>Estações</TableHead>
@@ -1022,7 +1031,7 @@ function InputsEditor({
                   <TextInput
                     key={`${v}-${k.id}-n`}
                     label={`Nome da máquina ${k.name}`}
-                    list="dic-maquina"
+                    list="dic-unidade"
                     value={k.name}
                     className="w-28"
                     onCommit={(t) => mutate((d) => void (d.machines.find((x) => x.id === k.id)!.name = t))}
@@ -1092,15 +1101,18 @@ function InputsEditor({
           </TableBody>
         </Table>
         <Button variant="outline" size="sm" onClick={addMachine}>
-          <Plus aria-hidden="true" /> Adicionar máquina
+          <Plus aria-hidden="true" /> Adicionar máquina ou célula
         </Button>
+        <p className="max-w-3xl text-xs text-muted-foreground">
+          Cada linha pode ser uma máquina ou uma célula inteira, como você preferir: escolha da lista ou digite. Para usar uma célula como etapa, escolha uma célula dos Cadastros ou uma das células do estudo.
+        </p>
       </TabsContent>
 
       <TabsContent value="fluxo" className="space-y-3">
         <Table className="w-auto">
           <TableHeader>
             <TableRow>
-              <TableHead className={headCls}>Modelo</TableHead>
+              <TableHead className={headCls}>Família</TableHead>
               {sc.stages.map((st, s) => (
                 <TableHead key={st.id} className={cn(headCls, "py-1.5")}>
                   <div className="flex items-center gap-1">
@@ -1169,7 +1181,7 @@ function InputsEditor({
         <Table className="w-auto">
           <TableHeader>
             <TableRow>
-              <TableHead className={headCls}>Modelo</TableHead>
+              <TableHead className={headCls}>Família</TableHead>
               {sc.buffers.map((bf, b) => (
                 <TableHead key={`${b}-${sc.stages[b + 1]?.id}`} className={cn(headCls, "py-1.5")}>
                   <div className="flex items-center gap-1">
@@ -1299,7 +1311,7 @@ function InputsEditor({
             </Table>
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">Nenhuma máquina atende dois ou mais modelos ativos.</p>
+          <p className="text-sm text-muted-foreground">Nenhuma máquina atende duas ou mais famílias ativas.</p>
         )}
       </TabsContent>
 
@@ -1396,12 +1408,12 @@ function InputsEditor({
             )}
             <label className="flex items-center justify-between gap-3 text-sm">
               <span>
-                Trocar de modelo a cada (h)
+                Trocar de família a cada (h)
                 <span className="block text-xs text-muted-foreground">Regra da planta, ex.: 1 turno. Vazio = menor possível.</span>
               </span>
               <NumInput
                 key={`${v}-troca`}
-                label="Trocar de modelo a cada, em horas"
+                label="Trocar de família a cada, em horas"
                 allowEmpty
                 placeholder="auto"
                 value={sc.fixedCycleH ?? null}
@@ -1464,7 +1476,7 @@ function CalcPanel({ sc, fa }: { sc: Scenario; fa: FlowAnalysis }) {
   const driverText =
     fa.cycleH > 0
       ? `Cada máquina com troca tem o seu próprio intervalo: o menor em que uma rodada de trocas cabe na folga dela${fa.fixedCycleH ? `, ou a regra da planta (${fmtH(fa.fixedCycleH)}) quando maior` : ""}. Lote = demanda nesse intervalo. Horas extras configuradas aumentam a folga e reduzem o lote.`
-      : "Nenhuma máquina precisa trocar de modelo: todas rodam contínuas, no ritmo da demanda.";
+      : "Nenhuma máquina precisa trocar de família: todas rodam contínuas, no ritmo da demanda.";
   return (
     <section aria-labelledby="calc-panel-title" className="space-y-4 rounded-xl border bg-card p-4">
       <div className="space-y-1">
@@ -1474,7 +1486,7 @@ function CalcPanel({ sc, fa }: { sc: Scenario; fa: FlowAnalysis }) {
         <p className="max-w-3xl text-sm text-muted-foreground">
           {fa.feasible
             ? "Todas as máquinas atendem a demanda nas horas disponíveis."
-            : "Há máquinas sem capacidade para a demanda. Os buffers dos modelos que passam por elas não são dimensionados até isso ser resolvido."}
+            : "Há máquinas sem capacidade para a demanda. Os buffers das famílias que passam por elas não são dimensionados até isso ser resolvido."}
         </p>
       </div>
       <div className="space-y-1">
@@ -1527,13 +1539,13 @@ function CalcPanel({ sc, fa }: { sc: Scenario; fa: FlowAnalysis }) {
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">3. Campanhas</h3>
         <p className="text-xs text-muted-foreground">
-          Modelos que passam por máquina com troca rodam em lote igual à demanda do intervalo dessa máquina. O maior lote do roteiro aparece abaixo.
+          Famílias que passam por máquina com troca rodam em lote igual à demanda do intervalo dessa máquina. O maior lote do roteiro aparece abaixo.
         </p>
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead scope="col">Modelo</TableHead>
+                <TableHead scope="col">Família</TableHead>
                 <TableHead scope="col" className="text-right">Demanda/dia</TableHead>
                 <TableHead scope="col">Produção</TableHead>
                 <TableHead scope="col" className="text-right">Lote por campanha</TableHead>
@@ -1562,8 +1574,8 @@ function CalcPanel({ sc, fa }: { sc: Scenario; fa: FlowAnalysis }) {
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">4. Supermercados</h3>
         <p className="text-xs text-muted-foreground">
-          Capacidade = soma do que cada modelo precisa guardar, cada um arredondado a contenedores: cada modelo tem o seu espaço no supermercado. O
-          máximo simultâneo, que supõe espaço dividido entre modelos, aparece só como comparação.
+          Capacidade = soma do que cada família precisa guardar, cada uma arredondada a contenedores: cada família tem o seu espaço no supermercado. O
+          máximo simultâneo, que supõe espaço dividido entre famílias, aparece só como comparação.
         </p>
         <div className="overflow-x-auto">
           <Table>
@@ -1645,6 +1657,7 @@ function Workbench({
   const [version, setVersion] = useState(0);
   const [sel, setSel] = useState<Selection>(null);
   const [showAll, setShowAll] = useState(false);
+  const [mapView, setMapView] = useState<"matriz" | "fluxograma">("matriz");
   const [tab, setTab] = useState("modelos");
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
 
@@ -1757,7 +1770,10 @@ function Workbench({
           [
             ...splitCells(toSave.celula).map((c) => ({ kind: "celula" as const, name: c })),
             ...sc.models.map((m) => ({ kind: "modelo" as const, name: m.name })),
-            ...sc.machines.map((k) => ({ kind: "maquina" as const, name: k.name, parent: splitCells(toSave.celula)[0] ?? "", oee: k.oee, changeoverMin: k.setupMin })),
+            // linha do estudo com nome de célula é a célula inteira (não vira máquina); máquina nova só ganha célula se o estudo tem uma só
+            ...sc.machines
+              .filter((k) => !splitCells(toSave.celula).some((c) => c.trim().toLowerCase() === k.name.trim().toLowerCase()))
+              .map((k) => ({ kind: "maquina" as const, name: k.name, parent: splitCells(toSave.celula).length === 1 ? splitCells(toSave.celula)[0] : "", oee: k.oee, changeoverMin: k.setupMin, skipIfKind: "celula" as const })),
           ],
           me.data?.name || me.data?.email || "",
         )
@@ -1775,7 +1791,7 @@ function Workbench({
 
   const removeModel = async (id: string) => {
     const name = sc.models.find((m) => m.id === id)?.name ?? id;
-    const ok = await confirm({ title: `Remover o modelo ${name}?`, confirmLabel: "Remover", destructive: true });
+    const ok = await confirm({ title: `Remover a família ${name}?`, confirmLabel: "Remover", destructive: true });
     if (!ok) return;
     mutate((d) => {
       d.models = d.models.filter((m) => m.id !== id);
@@ -1793,7 +1809,7 @@ function Workbench({
     const name = sc.machines.find((k) => k.id === id)?.name ?? id;
     const ok = await confirm({
       title: `Remover a máquina ${name}?`,
-      description: "Ela também sai do fluxo dos modelos que passam por ela.",
+      description: "Ela também sai do fluxo das famílias que passam por ela.",
       confirmLabel: "Remover",
       destructive: true,
     });
@@ -1836,7 +1852,7 @@ function Workbench({
           <p className="mt-1 text-sm text-muted-foreground">
             {where && `${where} · `}
             {!isEmpty && (fa.cycleH > 0 ? `Trocas até a cada ${fmtH(fa.cycleH)} · ` : "Fluxo contínuo · ")}
-            {plural(sc.models.filter((m) => m.active).length, "modelo ativo", "modelos ativos")} ·{" "}
+            {plural(sc.models.filter((m) => m.active).length, "família ativa", "famílias ativas")} ·{" "}
             {plural(sc.machines.length, "máquina", "máquinas")}
           </p>
         </div>
@@ -1938,6 +1954,17 @@ function Workbench({
             <h2 id="mapa-title" className="text-lg font-semibold">
               Mapa do fluxo
             </h2>
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="outline"
+              value={mapView}
+              onValueChange={(v) => v && setMapView(v as "matriz" | "fluxograma")}
+              aria-label="Forma de exibir o mapa"
+            >
+              <ToggleGroupItem value="matriz">Matriz</ToggleGroupItem>
+              <ToggleGroupItem value="fluxograma">Fluxograma</ToggleGroupItem>
+            </ToggleGroup>
             <dl className="flex flex-wrap gap-x-6 gap-y-1">
               <div>
                 <dt className="text-xs text-muted-foreground">Supermercado total</dt>
@@ -1946,7 +1973,7 @@ function Workbench({
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-muted-foreground">Troca de modelo</dt>
+                <dt className="text-xs text-muted-foreground">Troca de família</dt>
                 <dd className="text-sm font-semibold tabular-nums">{fa.cycleH > 0 ? `por máquina (até ${fmtH(fa.cycleH)})` : "sem troca"}</dd>
               </div>
               {fa.totals.infeasibleCount > 0 && (
@@ -1965,7 +1992,7 @@ function Workbench({
           </div>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legenda do mapa">
             <li>Buffer: caixas no supermercado · peças</li>
-            <li>Máquina: capacidade do modelo · carga nas horas da linha</li>
+            <li>Máquina: capacidade da família · carga nas horas da linha</li>
             <li className="flex items-center gap-1.5">
               <TriangleAlert className="size-3.5 text-amber-700 dark:text-amber-300" aria-hidden="true" />
               Usa horas extras
@@ -1990,6 +2017,8 @@ function Workbench({
                 }
               />
             </div>
+          ) : mapView === "fluxograma" ? (
+            <FlowChart sc={sc} fa={fa} sel={sel} onSelect={setSel} />
           ) : (
             <FlowMap sc={sc} fa={fa} sel={sel} onSelect={setSel} recsByTarget={recsByTarget} />
           )}
@@ -2322,10 +2351,12 @@ function CopyDraft({ draft, sourceKey }: { draft: DraftState; sourceKey: string 
 function DraftLoader() {
   const location = useLocation();
   const [draft] = useState(() => parseDraftState(location.state));
+  // vindo do fluxograma do Master data: etapas, famílias, máquinas e rotas já preenchidas
+  const [seed] = useState(() => parseWipSeed(location.state));
   if (!draft) return <NotFoundState title="Nenhum dimensionamento em criação" />;
   if (draft.origin.kind === "copia") return <CopyDraft draft={draft} sourceKey={draft.origin.key} />;
   const settings: Settings = { name: draft.name, premise: "planilha", hoursPerDay: 22.5, maxUtil: 0.85, fixedCycleH: null, safetyH: null, demandUnit: "dia", daysPerWeek: 5, campaignModel: null, campaignQty: null };
-  const initial: Scenario = emptyScenario(settings);
+  const initial: Scenario = seed ? { ...emptyScenario(settings), ...seed } : emptyScenario(settings);
   return <DraftWorkbench draft={draft} initialScenario={initial} />;
 }
 

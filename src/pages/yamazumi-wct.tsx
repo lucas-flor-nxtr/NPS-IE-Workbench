@@ -7,8 +7,9 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { ACTIVITY_TYPES, VALUE_CATEGORIES, type ActivityType, type Operator, type ValueCategory, type View, type ViewElement } from "@/lib/yamazumi-domain";
-import { machineBalance, wctForOperator, type MachineBalance, type WctResult, type WctRow } from "@/lib/yamazumi-wct";
+import { Switch } from "@/components/ui/switch";
+import { ACTIVITY_TYPES, VALUE_CATEGORIES, analyzeScenario, type ActivityType, type Operator, type ValueCategory, type View, type ViewElement, type YamazumiData } from "@/lib/yamazumi-domain";
+import { machineBalance, machineOccupancy, wctForOperator, wctLosses, type MachineBalance, type MachineOccupancyRow, type WctResult, type WctRow } from "@/lib/yamazumi-wct";
 import { fmtPct, fmtS } from "@/lib/yamazumi-format";
 
 const ACT_LABEL: Record<ActivityType, string> = { MANUAL: "Manual", MACHINE: "Machine", WALK: "Walk", WAIT: "Wait" };
@@ -169,7 +170,7 @@ function ElementEditor({ el, row, opLabel, operators, edit, onClose }: { el: Vie
           </div>
         </div>
       </div>
-      {edit.timeModel == null && <p className="text-xs text-muted-foreground">Weighted mix times are calculated. Choose a single model above to edit the time.</p>}
+      {edit.timeModel == null && <p className="text-xs text-muted-foreground">Weighted mix times are calculated. Choose a single family above to edit the time.</p>}
       {dis && <p className="text-xs text-muted-foreground">Read-only scenario: you can only change the operator, as a simulation.</p>}
     </div>
   );
@@ -184,12 +185,46 @@ interface Props {
   targetCt: number | null;
   viewIdx: number;
   setViewIdx: (i: number) => void;
+  /** revisão anterior para desenhar "fantasma" atrás das barras atuais (null = não há outra revisão) */
+  ghost?: { label: string; data: YamazumiData; targetCt: number | null } | null;
 }
 
 const COLS = ["w-9", "w-32", "w-56", "w-20", "w-[4.5rem]", "w-[4.5rem]", "w-[4.5rem]", "w-[4.5rem]", "w-[4.5rem]"];
 const num = (v: number) => (v > 0 ? v.toFixed(1) : "");
 
 const machineColor = (m: string, i: number) => (m === "" ? "#a3a3a3" : `hsl(${Math.round((i * 137.5) % 360)} 55% 48%)`);
+
+/**
+ * Seta de duas pontas entre o fim do ciclo do operador e o takt: verde = tempo livre (oportunidade),
+ * vermelha = tempo acima do takt. O rótulo vai no meio; se não couber, fica ao lado.
+ */
+function GapArrow({ cycle, takt, axisMax }: { cycle: number; takt: number; axisMax: number }) {
+  const gap = takt - cycle;
+  if (!(takt > 0) || Math.abs(gap) < 0.05) return null;
+  const over = gap < 0;
+  const from = Math.min(cycle, takt);
+  const to = Math.max(cycle, takt);
+  const tone = "text-red-600";
+  const wide = (to - from) / axisMax >= 0.14;
+  const head = (dir: "l" | "r") => (
+    <svg width="7" height="11" viewBox="0 0 7 11" className="shrink-0" aria-hidden="true">
+      <polygon points={dir === "l" ? "7,0 0,5.5 7,11" : "0,0 7,5.5 0,11"} fill="currentColor" />
+    </svg>
+  );
+  const label = (
+    <span className="whitespace-nowrap text-[10px] font-semibold tabular-nums">
+      <span>{over ? "Over" : "Free"}</span> <span data-no-translate>{fmtS(Math.abs(gap))}</span>
+    </span>
+  );
+  return (
+    <div className={cn("pointer-events-none absolute inset-y-0 z-20 flex items-center", tone)} style={{ left: `${(from / axisMax) * 100}%`, width: `${((to - from) / axisMax) * 100}%` }}>
+      {head("l")}
+      <div className="relative flex h-0 flex-1 items-center justify-center border-t-2 border-dashed border-current">{wide && <span className="absolute bg-card px-1">{label}</span>}</div>
+      {head("r")}
+      {!wide && <span className="absolute right-full mr-1.5">{label}</span>}
+    </div>
+  );
+}
 
 /** Balanceamento dos operadores por máquina/estação: barras empilhadas, uma por operador, com a linha de takt. */
 function BalanceChart({ bal, takt, axisMax, majors, bg }: { bal: MachineBalance; takt: number; axisMax: number; majors: number[]; bg: CSSProperties }) {
@@ -229,6 +264,7 @@ function BalanceChart({ bal, takt, axisMax, majors, bg }: { bal: MachineBalance;
               </span>
               <div className="relative h-8 flex-1 border-l" style={bg}>
                 <div className="absolute inset-y-0 z-10 border-l-[3px] border-dashed border-red-600" style={{ left: pos(takt) }} />
+                <GapArrow cycle={r.total} takt={takt} axisMax={axisMax} />
                 <div className="absolute inset-y-1 left-0 flex" style={{ width: pos(r.total) }}>
                   {used.map((m) => {
                     const v = r.byMachine[m] ?? 0;
@@ -253,9 +289,42 @@ function BalanceChart({ bal, takt, axisMax, majors, bg }: { bal: MachineBalance;
   );
 }
 
+/** Ocupação das máquinas/estações: tempo de máquina por ciclo em relação ao takt (a que passa de 100% não fecha o takt). */
+function MachineOccupancyChart({ rows, takt }: { rows: MachineOccupancyRow[]; takt: number }) {
+  if (!rows.length || !(takt > 0)) return null;
+  const axis = Math.max(1, ...rows.map((r) => r.share ?? 0));
+  return (
+    <div className="space-y-2 rounded-md border p-3">
+      <h3 className="text-sm font-semibold">Machine occupancy (machine time ÷ takt)</h3>
+      <ul className="space-y-1.5">
+        {rows.map((r) => {
+          const over = (r.share ?? 0) > 1 + 1e-9;
+          return (
+            <li key={r.machine || "none"} className="flex items-center gap-3 text-xs">
+              <span className="w-32 shrink-0 truncate font-medium" data-no-translate={r.machine ? true : undefined}>
+                {r.machine || "No machine"}
+              </span>
+              <div className="relative h-5 flex-1 rounded-sm bg-muted/50">
+                <div className={cn("absolute inset-y-0 left-0 rounded-sm", over ? "bg-red-500" : "bg-green-500")} style={{ width: `${Math.min(100, ((r.share ?? 0) / axis) * 100)}%` }} />
+                <div className="absolute inset-y-0 z-10 border-l-[3px] border-dashed border-red-600" style={{ left: `${(1 / axis) * 100}%` }} />
+              </div>
+              <span className="w-14 shrink-0 text-right font-semibold tabular-nums">{fmtPct(r.share)}</span>
+              <span className="w-40 shrink-0 tabular-nums text-muted-foreground">
+                <span data-no-translate>{fmtS(r.seconds)}</span> · <span>{over ? "Over takt by" : "Idle"}</span> <span data-no-translate>{fmtS(Math.abs(r.idle ?? 0))}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-xs text-muted-foreground">Run time of the machine elements in one cycle. Idle is the part of the takt the machine is not running; a machine above 100% cannot meet the takt by itself.</p>
+    </div>
+  );
+}
+
 /** Work Combination Table: todos os operadores (ou um), um modelo por vez, a partir dos dados do Yamazumi. */
-export function WctPanel({ edit, title, cell, views, operators, targetCt, viewIdx, setViewIdx }: Props) {
+export function WctPanel({ edit, title, cell, views, operators, targetCt, viewIdx, setViewIdx, ghost = null }: Props) {
   const [shown, setShown] = useState(ALL);
+  const [showGhost, setShowGhost] = useState(true);
   const [selId, setSelId] = useState<string | null>(null);
   const view = views[Math.min(viewIdx, Math.max(0, views.length - 1))];
   const all = useMemo(
@@ -263,12 +332,24 @@ export function WctPanel({ edit, title, cell, views, operators, targetCt, viewId
     [view, operators, targetCt],
   );
 
-  if (!view || !all.length) return <p className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground">Add models and work elements to see the Work Combination Table.</p>;
+  if (!view || !all.length) return <p className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground">Add families and work elements to see the Work Combination Table.</p>;
 
   const balance = machineBalance(view.elements, operators);
   const ref: WctResult = all[0].w;
   const takt = ref.takt;
-  const axisMax = Math.max(takt, ...all.map((x) => x.w.cycle), 1) * 1.03;
+  const occupancy = machineOccupancy(view.elements, takt);
+  const losses = wctLosses(all.map((x) => x.w));
+  // Revisão anterior (mesmo modelo/visão) desenhada atrás: por operador e por elemento.
+  const gView = ghost && showGhost ? (analyzeScenario(ghost.data, ghost.targetCt).views.find((v) => v.key === view.key) ?? null) : null;
+  const ghostW = new Map<string, WctResult>();
+  const ghostRow = new Map<string, { row: WctRow; opId: string; opLabel: string }>();
+  if (ghost && gView)
+    for (const o of ghost.data.operators) {
+      const gw = wctForOperator(gView.elements, ghost.data.operators, o.id, ghost.targetCt);
+      ghostW.set(o.id, gw);
+      for (const row of gw.rows) ghostRow.set(row.id, { row, opId: o.id, opLabel: o.label });
+    }
+  const axisMax = Math.max(takt, ...all.map((x) => x.w.cycle), ...[...ghostW.values()].map((w) => w.cycle), 1) * 1.03;
   const { major, minor } = gridSteps(axisMax);
   const majors: number[] = [];
   for (let t = 0; t <= axisMax + 1e-9; t += major) majors.push(t);
@@ -287,6 +368,19 @@ export function WctPanel({ edit, title, cell, views, operators, targetCt, viewId
       </p>
     </div>
   );
+  /** onde o elemento estava na revisão anterior (contorno tracejado cinza), só quando mudou de lugar no mesmo operador */
+  const ghostBars = (r: WctRow, opId: string) => {
+    const g = ghostRow.get(r.id);
+    if (!g || g.opId !== opId || (Math.abs(g.row.start - r.start) < 0.05 && Math.abs(g.row.end - r.end) < 0.05)) return null;
+    return g.row.segments.map((s, i) => (
+      <div
+        key={`g${i}`}
+        title={`${ghost?.label ?? ""} · ${fmtS(g.row.start)} → ${fmtS(g.row.end)}`}
+        className="absolute inset-y-[4px] border-2 border-dashed border-neutral-500 bg-neutral-300/50"
+        style={{ left: pos(s.from), width: `max(2px, calc(${pos(s.to)} - ${pos(s.from)}))` }}
+      />
+    ));
+  };
   const bars = (r: WctRow) =>
     r.segments.map((g, i) => (
       <div
@@ -310,8 +404,14 @@ export function WctPanel({ edit, title, cell, views, operators, targetCt, viewId
               </NativeSelectOption>
             ))}
           </NativeSelect>
+          {ghost && (
+            <label className="flex items-center gap-2 text-sm">
+              <Switch checked={showGhost} onCheckedChange={setShowGhost} /> Show previous revision{" "}
+              <span className="text-muted-foreground" data-no-translate>{`(${ghost.label})`}</span>
+            </label>
+          )}
           {views.length > 1 && (
-            <NativeSelect aria-label="Model shown" value={String(viewIdx)} onChange={(e) => setViewIdx(Number(e.target.value))} className="w-44">
+            <NativeSelect aria-label="Family shown" value={String(viewIdx)} onChange={(e) => setViewIdx(Number(e.target.value))} className="w-44">
               {views.map((v, i) => (
                 <NativeSelectOption key={v.key} value={String(i)}>
                   {v.label}
@@ -333,16 +433,25 @@ export function WctPanel({ edit, title, cell, views, operators, targetCt, viewId
           <li className="flex items-center gap-1.5">
             <span className="h-3.5 border-l-[3px] border-dashed border-red-600" aria-hidden="true" /> Takt
           </li>
+          <li className="flex items-center gap-1.5 text-red-600">
+            <span className="w-5 border-t-2 border-dashed border-current" aria-hidden="true" /> <span className="text-foreground">Free time (opportunity)</span>
+          </li>
+          {ghostW.size > 0 && (
+            <li className="flex items-center gap-1.5">
+              <span className="h-3 w-5 border-2 border-dashed border-neutral-500 bg-neutral-300/50" aria-hidden="true" /> Previous revision
+            </li>
+          )}
         </ul>
       </div>
 
-      <div className="grid grid-cols-2 overflow-hidden rounded-md border-t border-l bg-muted/30 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 overflow-hidden rounded-md border-t border-l bg-muted/30 sm:grid-cols-3 lg:grid-cols-7">
         {field("Process", title || "—")}
         {field("Cell", cell || "—")}
-        {field("Model", view.label)}
+        {field("Family", view.label)}
         {field("Takt time", fmtS(takt))}
         {field("Max operator CT", fmtS(ref.maxCycle))}
         {field("Design CT (target)", targetCt ? fmtS(targetCt) : "—")}
+        {field("Walk + Wait (all operators)", losses.total > 0 ? `${fmtS(losses.total)} · ${fmtPct(losses.share)}` : "—")}
       </div>
       <p className="-mt-2 text-xs text-muted-foreground">{ref.taktFromTarget ? "Takt = the scenario target CT." : "No target CT set: takt = the longest operator cycle."}</p>
 
@@ -368,13 +477,28 @@ export function WctPanel({ edit, title, cell, views, operators, targetCt, viewId
                 <span className="text-xs opacity-80">Load</span>
                 <span className="font-semibold tabular-nums">{takt > 0 ? fmtPct(w.cycle / takt) : "—"}</span>
               </span>
+              {ghostW.get(op.id) && (
+                <span className="flex items-baseline gap-1.5">
+                  <span className="text-xs opacity-80">Before</span>
+                  <span className="font-semibold tabular-nums">
+                    {fmtS(ghostW.get(op.id)?.cycle)}
+                    {Math.abs((ghostW.get(op.id)?.cycle ?? 0) - w.cycle) >= 0.05 && <span className="ml-1 text-xs opacity-80">{`(${w.cycle - (ghostW.get(op.id)?.cycle ?? 0) > 0 ? "+" : "−"}${Math.abs(w.cycle - (ghostW.get(op.id)?.cycle ?? 0)).toFixed(1)} s)`}</span>}
+                  </span>
+                </span>
+              )}
+              {w.walk + w.wait > 0 && (
+                <span className="flex items-baseline gap-1.5">
+                  <span className="text-xs opacity-80">Walk + Wait</span>
+                  <span className="font-semibold tabular-nums">{`${fmtS(w.walk + w.wait)} · ${fmtPct((w.walk + w.wait) / w.cycle)}`}</span>
+                </span>
+              )}
               <span className="flex items-baseline gap-1.5">
                 <span className="text-xs opacity-80">{w.overTakt ? "Over takt by" : "Free time"}</span>
                 <span className="font-semibold tabular-nums">{fmtS(Math.abs(takt - w.cycle))}</span>
               </span>
             </div>
             {w.rows.length === 0 ? (
-              <p className="py-4 text-center text-sm text-muted-foreground">This operator has no work elements with time for this model.</p>
+              <p className="py-4 text-center text-sm text-muted-foreground">This operator has no work elements with time for this family.</p>
             ) : (
               <Table className="table-fixed text-xs">
                 <colgroup>
@@ -433,6 +557,7 @@ export function WctPanel({ edit, title, cell, views, operators, targetCt, viewId
                       <TableCell className="truncate px-2 py-0" data-no-translate title={r.name}>
                         <button type="button" className="max-w-full truncate text-left focus-visible:underline" aria-pressed={selId === r.id}>
                           {r.name || "—"}
+                          {ghostRow.get(r.id) && ghostRow.get(r.id)?.opId !== op.id && <span className="ml-1.5 rounded bg-neutral-200 px-1 text-[10px] font-medium text-neutral-700">{`← ${ghostRow.get(r.id)?.opLabel}`}</span>}
                         </button>
                       </TableCell>
                       <TableCell className="px-2 py-0">{ACT_LABEL[r.activityType]}</TableCell>
@@ -444,11 +569,31 @@ export function WctPanel({ edit, title, cell, views, operators, targetCt, viewId
                       <TableCell className="relative border-l p-0" style={bg}>
                         <div className="relative h-7">
                           <div className="absolute inset-y-0 z-10 border-l-[3px] border-dashed border-red-600" style={{ left: pos(takt) }} />
+                          {ghostBars(r, op.id)}
                           {bars(r)}
                         </div>
                       </TableCell>
                     </TableRow>
                   ))}
+                  <TableRow className="h-7 hover:bg-transparent">
+                    <TableCell colSpan={8} className={cn("px-2 py-0 text-xs font-medium", "text-red-600")}>
+                      {w.overTakt ? "Over takt (cycle − takt)" : "Free time (takt − cycle)"}
+                    </TableCell>
+                    <TableCell className={cn("px-2 py-0 text-right text-xs font-semibold tabular-nums", "text-red-600")}>{takt > 0 ? Math.abs(takt - w.cycle).toFixed(1) : ""}</TableCell>
+                    <TableCell className="relative border-l p-0" style={bg}>
+                      <div className="relative h-7">
+                        <div className="absolute inset-y-0 z-10 border-l-[3px] border-dashed border-red-600" style={{ left: pos(takt) }} />
+                        {ghostW.get(op.id) && Math.abs((ghostW.get(op.id)?.cycle ?? 0) - w.cycle) >= 0.05 && (
+                          <div
+                            className="absolute inset-y-0 z-[15] border-l-2 border-dashed border-neutral-600"
+                            style={{ left: pos(ghostW.get(op.id)?.cycle ?? 0) }}
+                            title={`${ghost?.label ?? ""} · ${fmtS(ghostW.get(op.id)?.cycle ?? 0)}`}
+                          />
+                        )}
+                        <GapArrow cycle={w.cycle} takt={takt} axisMax={axisMax} />
+                      </div>
+                    </TableCell>
+                  </TableRow>
                   <TableRow className="bg-muted/50 font-semibold hover:bg-muted/50">
                     <TableCell colSpan={4} className="px-2 py-1">
                       Operator cycle (manual + walk + wait)
@@ -472,6 +617,7 @@ export function WctPanel({ edit, title, cell, views, operators, targetCt, viewId
         <p className="text-xs text-muted-foreground">Tap a bar or a row to see what is in it and change it right there.</p>
       )}
       <BalanceChart bal={balance} takt={takt} axisMax={axisMax} majors={majors} bg={bg} />
+      <MachineOccupancyChart rows={occupancy} takt={takt} />
       <p className="text-xs text-muted-foreground">
         A machine element starts when the previous element of the same operator ends, and the operator moves on to the next element. Insert a Wait element if the operator has to wait for the machine. A machine bar that passes the takt continues from the start of the cycle.
       </p>

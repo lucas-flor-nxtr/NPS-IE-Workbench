@@ -1,24 +1,27 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChartColumnStacked, FlaskConical, Plus, Trash2, Users } from "lucide-react";
+import { ChartColumnStacked, FileSpreadsheet, FlaskConical, Plus, Search, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectorErrorState, LoadingState } from "@/components/states";
 import { canEdit, isAdmin, plantLabel, useMe } from "@/lib/access";
 import { useConfirm } from "@/hooks/use-confirm";
 import { generateDemo, isDemo, removeDemo } from "@/lib/yamazumi-demo";
 import { dictKey } from "@/lib/dictionary";
-import { NamePicker } from "@/components/name-picker";
-import { canAddToDictionary, ensureInDictionary, sameName, useDictionary, useRefreshDictionary } from "@/lib/dictionary";
-import { emptyData, uid } from "@/lib/yamazumi-domain";
-import { newYKey, saveYScenario, useYScenarios, yListKey, type YScenario } from "@/lib/yamazumi-store";
+import { ImportWctDialog } from "@/pages/yamazumi-wct-import";
+import { NewScenario } from "@/pages/yamazumi-new";
+import { PlantOverview } from "@/pages/yamazumi-overview";
+import { PdfButton, PrintHeader, PrintStyles } from "@/components/print-pdf";
+import { useDictionary } from "@/lib/dictionary";
+import { useYScenarios, yListKey, type YScenario, type YStatus } from "@/lib/yamazumi-store";
 import { fmtPct, fmtS, Y_STATUS } from "@/lib/yamazumi-format";
+import { groupRevisions, lineageOf } from "@/lib/yamazumi-revisions";
+import { cn } from "@/lib/utils";
 
 export function YamazumiPage() {
   const plant = useOutletContext<{ plant: string } | undefined>()?.plant ?? "";
@@ -26,6 +29,7 @@ export function YamazumiPage() {
   const list = useYScenarios(plant);
   const dict = useDictionary(plant);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const editor = canEdit(me.data, plant);
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -49,7 +53,7 @@ export function YamazumiPage() {
     }
   };
   const dropDemo = async () => {
-    const ok = await confirm({ title: "Remove demo data?", description: "Deletes only scenarios, lines, cells and models whose name starts with DEMO. Real data is not touched.", confirmLabel: "Remove", destructive: true });
+    const ok = await confirm({ title: "Remove demo data?", description: "Deletes only scenarios, cells and families whose name starts with DEMO. Real data is not touched.", confirmLabel: "Remove", destructive: true });
     if (!ok) return;
     setDemoBusy(true);
     try {
@@ -63,20 +67,26 @@ export function YamazumiPage() {
     }
   };
 
-  // Agrupa por linha > célula (a linha vem do dicionário da célula).
+  // Busca (nome, célula, descrição, nota) e filtro de status; a lista agrupa o que sobra.
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<YStatus | "">("");
+  const [view, setView] = useState("list");
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (list.data ?? []).filter((s) => (!status || s.status === status) && (!q || [s.name, s.cell, s.description, s.data.note ?? ""].some((t) => t.toLowerCase().includes(q))));
+  }, [list.data, query, status]);
+  const filtering = !!query.trim() || !!status;
+
+  // Agrupa por célula (a linha não é usada: o Master data tem células, famílias e máquinas).
   const groups = useMemo(() => {
-    const lineOf = (cell: string) => (dict.data ?? []).find((i) => i.kind === "celula" && sameName(i.name, cell))?.parent || "";
-    const map = new Map<string, Map<string, YScenario[]>>();
-    for (const s of list.data ?? []) {
-      const line = lineOf(s.cell) || s.line || "No line";
-      const cells = map.get(line) ?? new Map<string, YScenario[]>();
+    const cells = new Map<string, YScenario[]>();
+    for (const s of filtered) {
       const arr = cells.get(s.cell || "No cell") ?? [];
       arr.push(s);
       cells.set(s.cell || "No cell", arr);
-      map.set(line, cells);
     }
-    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-  }, [list.data, dict.data]);
+    return [...cells.entries()].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [filtered]);
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 lg:px-6" id="conteudo">
@@ -87,7 +97,7 @@ export function YamazumiPage() {
           </h1>
           <p className="text-sm text-muted-foreground">{`Plant ${plantLabel(plant)} · operator balance per cell`}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" data-print-hide>
         {isAdmin(me.data) && (
           <Button variant="outline" disabled={demoBusy} onClick={() => void makeDemo()}>
             <FlaskConical aria-hidden="true" /> {demoBusy ? "Working…" : "Generate demo data"}
@@ -96,6 +106,11 @@ export function YamazumiPage() {
         {isAdmin(me.data) && hasDemo && (
           <Button variant="outline" disabled={demoBusy} onClick={() => void dropDemo()}>
             <Trash2 aria-hidden="true" /> Remove demo data
+          </Button>
+        )}
+        {editor && (
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            <FileSpreadsheet aria-hidden="true" /> Import WCT (Excel)
           </Button>
         )}
         {editor && (
@@ -110,28 +125,66 @@ export function YamazumiPage() {
         <LoadingState />
       ) : list.error ? (
         <ConnectorErrorState error={list.error} connector="SharePoint" className="rounded-lg border py-6" />
-      ) : !groups.length ? (
+      ) : !(list.data ?? []).length ? (
         <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
           No Yamazumi scenarios in this plant yet.{editor ? " Create the first one with “New scenario”." : ""}
         </div>
       ) : (
-        groups.map(([line, cells]) => (
-          <section key={line} className="space-y-3">
-            <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase" data-no-translate>
-              {line}
-            </h2>
-            <div className="grid gap-4 md:grid-cols-2">
-              {[...cells.entries()].map(([cell, scs]) => (
+        <>
+        <PrintStyles />
+        <PrintHeader titleIsData={false} title={view === "overview" ? "Plant overview" : "Yamazumi scenarios"} lines={[`Plant ${plantLabel(plant)}`, status ? Y_STATUS[status].label : ""]} raw={[query.trim()]} />
+        <div className="flex flex-wrap items-center justify-between gap-3" data-print-hide>
+          <Tabs value={view} onValueChange={setView}>
+            <TabsList>
+              <TabsTrigger value="list">Scenarios</TabsTrigger>
+              <TabsTrigger value="overview">Plant overview</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input aria-label="Search scenarios" placeholder="Search name, cell or note" className="w-64 pl-8" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            <NativeSelect aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as YStatus | "")} className="w-40">
+              <NativeSelectOption value="">All statuses</NativeSelectOption>
+              {(Object.keys(Y_STATUS) as YStatus[]).map((k) => (
+                <NativeSelectOption key={k} value={k}>
+                  {Y_STATUS[k].label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <PdfButton size="default" />
+            {filtering && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setQuery("");
+                  setStatus("");
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
+          </div>
+        </div>
+        {view === "overview" ? (
+          <PlantOverview scenarios={filtered} />
+        ) : !groups.length ? (
+          <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No scenario matches the filters.</div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+              {groups.map(([cell, scs]) => (
                 <div key={cell} className="rounded-xl border border-t-4 border-t-primary bg-card p-4 shadow-sm">
                   <h3 className="mb-3 font-semibold" data-no-translate>
                     {cell}
                   </h3>
                   <ul className="divide-y">
-                    {scs
-                      .sort((a, b) => a.name.localeCompare(b.name) || b.revision - a.revision)
-                      .map((s) => (
-                        <li key={s.key}>
-                          <Link to={`/yamazumi/${s.key}`} className="flex items-center gap-3 rounded-md px-1 py-2.5 text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring">
+                    {groupRevisions(scs).map((revs) => (
+                      <li key={lineageOf(revs[0])}>
+                        {revs.map((s, ri) => (
+                          <div key={s.key} className={ri > 0 ? "ml-4 border-l pl-2 opacity-80" : undefined}>
+                          <Link to={`/yamazumi/${s.key}`} className={cn("flex items-center gap-3 rounded-md px-1 text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring", ri > 0 ? "py-1.5 text-xs" : "py-2.5")}>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate font-medium" data-no-translate>
                                 {s.name}
@@ -145,101 +198,35 @@ export function YamazumiPage() {
                                 <span>{`CT ${fmtS(s.ctSeconds)}`}</span>
                                 <span>{`Eff. ${fmtPct(s.efficiency)}`}</span>
                               </span>
+                              {s.data.note && (
+                                <span className="block truncate text-xs text-muted-foreground italic" data-no-translate>
+                                  {s.data.note}
+                                </span>
+                              )}
                             </span>
+                            {s.data.elements.some((e) => e.machinePending) && (
+                              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900">
+                                Pending machines
+                              </Badge>
+                            )}
                             <Badge variant="outline" className={Y_STATUS[s.status].cls}>
                               {Y_STATUS[s.status].label}
                             </Badge>
                           </Link>
-                        </li>
-                      ))}
+                          </div>
+                        ))}
+                      </li>
+                    ))}
                   </ul>
                 </div>
               ))}
-            </div>
-          </section>
-        ))
+          </div>
+        )}
+        </>
       )}
       {creating && <NewScenario plant={plant} onClose={() => setCreating(false)} />}
+      {importing && <ImportWctDialog plant={plant} onClose={() => setImporting(false)} />}
     </div>
   );
 }
 
-function NewScenario({ plant, onClose }: { plant: string; onClose: () => void }) {
-  const me = useMe();
-  const dict = useDictionary(plant);
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const refreshDict = useRefreshDictionary();
-  const [name, setName] = useState("");
-  const [cell, setCell] = useState("");
-  const [desc, setDesc] = useState("");
-  const [ops, setOps] = useState("3");
-  const [busy, setBusy] = useState(false);
-  const by = me.data?.name || me.data?.email || "";
-  const cells = (dict.data ?? []).filter((i) => i.kind === "celula" && i.active);
-  const create = async () => {
-    if (!name.trim()) return void toast.error("Enter a scenario name.");
-    if (!cell.trim()) return void toast.error("Choose or type a cell.");
-    const n = Math.max(1, Math.min(30, Math.round(Number(ops) || 1)));
-    setBusy(true);
-    try {
-      const key = newYKey();
-      const data = emptyData();
-      data.operators = Array.from({ length: n }, (_, i) => ({ id: uid(), label: `Op ${i + 1}` }));
-      const line = cells.find((c) => sameName(c.name, cell))?.parent ?? "";
-      await saveYScenario(
-        { key, plant, line, cell: cell.trim(), name, description: desc, status: "rascunho", revision: 1, lineage: key, targetCt: null, data, ctSeconds: null, efficiency: null, modifiedBy: by, modified: "" },
-        by,
-      );
-      if (canAddToDictionary(me.data, plant)) {
-        const added = await ensureInDictionary(plant, [{ kind: "celula", name: cell }], by);
-        if (added) toast.info(`Cell ${cell.trim()} added to Master data.`);
-        void refreshDict(plant);
-      }
-      void qc.invalidateQueries({ queryKey: yListKey(plant) });
-      navigate(`/yamazumi/${key}`);
-    } catch {
-      toast.error("Could not create in SharePoint. Try again.");
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>New Yamazumi scenario</DialogTitle>
-          <DialogDescription>{`Plant ${plantLabel(plant)}. Models and work elements are added in the scenario.`}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="y-nome">Scenario name</Label>
-            <Input id="y-nome" value={name} maxLength={120} autoFocus placeholder="e.g. 5 operators" onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className="grid grid-cols-[1fr_8rem] gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="y-celula">Cell</Label>
-              <NamePicker id="y-celula" value={cell} options={cells.map((c) => c.name)} otherLabel="Other (type a new cell)…" placeholder="Type the cell name" onChange={setCell} />
-              {cells.length === 0 && <p className="text-xs text-muted-foreground">No cells in Master data yet. Type a new one, or use Import from studies in Master data.</p>}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="y-ops">Operators</Label>
-              <Input id="y-ops" type="number" min={1} max={30} value={ops} onChange={(e) => setOps(e.target.value)} />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="y-desc">Description (optional)</Label>
-            <Textarea id="y-desc" rows={2} maxLength={2000} value={desc} onChange={(e) => setDesc(e.target.value)} />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={busy} onClick={() => void create()}>
-            {busy ? "Creating…" : "Create"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}

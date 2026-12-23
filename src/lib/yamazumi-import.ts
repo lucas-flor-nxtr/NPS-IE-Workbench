@@ -137,8 +137,8 @@ export function importElements(text: string, d: YamazumiData): ImportResult {
 export const IMPORT_ERROR_TEXT: Record<ImportError, string> = {
   EMPTY: "The file is empty or has only the header row.",
   NO_NAME_COLUMN: "The file needs an Element column.",
-  NO_TIME_COLUMN: "The file needs a Time column, or one column per model name.",
-  NO_MODEL: "Add a model to the scenario first, so the times have somewhere to go.",
+  NO_TIME_COLUMN: "The file needs a Time column, or one column per family name.",
+  NO_MODEL: "Add a family to the scenario first, so the times have somewhere to go.",
   NO_ROWS: "No rows with an element name were found.",
 };
 
