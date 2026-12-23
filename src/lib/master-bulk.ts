@@ -112,7 +112,7 @@ function numberOf(sheet: XSheet, r: number, c: number): { n: number | null; bad:
   const v = sheet.rows.get(r)?.get(c)?.value;
   if (v === null || v === undefined || String(v).trim() === "") return { n: null, bad: false };
   if (typeof v === "number") return Number.isFinite(v) ? { n: v, bad: false } : { n: null, bad: true };
-  const n = Number(String(v).trim().replace("%", "").replace(",", "."));
+  const n = Number(String(v).trim().replace(/%/g, "").replace(/,/g, "."));
   return Number.isFinite(n) ? { n: String(v).includes("%") ? n / 100 : n, bad: false } : { n: null, bad: true };
 }
 
